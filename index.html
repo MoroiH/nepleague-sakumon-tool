@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ネプリーグ_作問ツール</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="home">
+  <div class="hero"><img src="img/title.png" alt="タイトル"></div>
+  <h1>ネプリーグ<span>_</span>作問ツール</h1>
+  <p class="lead">10個の答えがあるお題を作って、そのまま全員に出題できます</p>
+  <div class="menu">
+    <a href="editor.html"><b>✏️ 作問</b><small>お題と10個の答え・画像を入力</small></a>
+    <a href="presenter.html" class="pres"><b>🎬 発表者ツール</b><small>スライドショーで出題（F1〜F10で解答オープン）</small></a>
+  </div>
+
+  <div class="panel">
+    <h2>📦 データの保存・移動</h2>
+    <p class="note">問題はこのブラウザ内に自動保存されます。別のPCで使うときは書き出し→読み込みしてください（画像も含まれます）。</p>
+    <div class="row">
+      <button class="btn" id="exportBtn">問題を書き出す（.json）</button>
+      <button class="btn" id="importBtn">問題を読み込む</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+      <span class="note" id="qcount"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>🔊 効果音</h2>
+    <p class="note">標準は内蔵の合成音です。お手持ちの音声ファイル（mp3 / wav など）に差し替えることもできます。</p>
+    <div id="sounds"></div>
+  </div>
+</div>
+<script src="js/store.js"></script>
+<script src="js/sound.js"></script>
+<script>
+const LABELS = { correct: '正解（ピンポン）', wrong: '不正解（ブブー）', timeup: 'タイムアップ', perfect: 'パーフェクト' };
+async function refreshCount() {
+  const qs = await Store.getQuestions();
+  document.getElementById('qcount').textContent = `現在 ${qs.length} 問`;
+}
+async function renderSounds() {
+  const s = await Store.getSounds();
+  const box = document.getElementById('sounds'); box.innerHTML = '';
+  for (const k of Sound.names) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<span class="lbl">${LABELS[k]}</span>
+      <button class="btn small" data-act="play">▶ 試聴</button>
+      <button class="btn small" data-act="file">ファイルを選ぶ</button>
+      <button class="btn small" data-act="reset" ${s[k] ? '' : 'disabled'}>標準に戻す</button>
+      <span class="note">${s[k] ? 'カスタム音' : '内蔵音'}</span>
+      <input type="file" accept="audio/*" hidden>`;
+    const file = row.querySelector('input');
+    row.querySelector('[data-act=play]').onclick = () => Sound.play(k);
+    row.querySelector('[data-act=file]').onclick = () => file.click();
+    row.querySelector('[data-act=reset]').onclick = async () => {
+      const cur = await Store.getSounds(); delete cur[k]; await Store.saveSounds(cur);
+      await Sound.loadCustom(k, null); renderSounds();
+    };
+    file.onchange = async () => {
+      const f = file.files[0]; if (!f) return;
+      const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+      const cur = await Store.getSounds(); cur[k] = url; await Store.saveSounds(cur);
+      await Sound.loadCustom(k, url); renderSounds(); Sound.play(k);
+    };
+    box.appendChild(row);
+  }
+}
+document.getElementById('exportBtn').onclick = async () => {
+  const qs = await Store.getQuestions();
+  const blob = new Blob([JSON.stringify({ app: 'nepq-sakumon-tool', version: 1, questions: qs })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `作問データ_${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
+document.getElementById('importFile').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const list = Array.isArray(data) ? data : data.questions;
+    if (!Array.isArray(list)) throw new Error('形式が違います');
+    const replace = confirm(`${list.length} 問を読み込みます。\n[OK] 今の問題と置き換える\n[キャンセル] 今の問題の後ろに追加する`);
+    const cur = replace ? [] : await Store.getQuestions();
+    list.forEach((q) => { q.id = Store.uid(); while (q.answers.length < 10) q.answers.push({ text: '', image: null }); });
+    await Store.saveQuestions(cur.concat(list));
+    alert('読み込みました'); refreshCount();
+  } catch (err) { alert('読み込みに失敗しました: ' + err.message); }
+  e.target.value = '';
+};
+Sound.loadAll(); renderSounds(); refreshCount();
+</script>
+</body>
+</html>

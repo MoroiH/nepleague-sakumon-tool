@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>作問 | ネプリーグ_作問ツール</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="editor">
+  <aside class="side">
+    <header>
+      <a href="index.html">← トップへ</a>
+      <h1>✏️ 作問</h1>
+      <button class="btn primary" id="addBtn" style="width:100%">＋ 問題を追加</button>
+    </header>
+    <ul class="qlist" id="qlist"></ul>
+    <footer>
+      <button class="btn small" id="upBtn">▲ 上へ</button>
+      <button class="btn small" id="downBtn">▼ 下へ</button>
+      <button class="btn small" id="dupBtn">複製</button>
+      <button class="btn small red" id="delBtn">削除</button>
+    </footer>
+  </aside>
+  <main class="main">
+    <div class="edit-wrap">
+      <div class="toolbar">
+        <h2 id="qno">第1問</h2>
+        <label>制限時間 <input type="number" id="timeLimit" min="5" max="600" step="5"> 秒</label>
+        <a class="btn" id="previewBtn" href="presenter.html" target="_blank">▶ この問題を発表者ツールで確認</a>
+        <span class="saved" id="saved"></span>
+      </div>
+      <div id="boardHost"></div>
+      <div class="qimg">
+        <div class="pv" id="qimgPv">画像なし</div>
+        <div>
+          <b>お題の画像（任意）</b>
+          <p class="note" style="margin:4px 0 8px">発表中に <kbd>P</kbd> キーで表示／非表示できます。</p>
+          <button class="btn small" id="qimgBtn">画像を選ぶ</button>
+          <button class="btn small" id="qimgDel">削除</button>
+          <input type="file" id="qimgFile" accept="image/*" hidden>
+        </div>
+      </div>
+      <div class="help">
+        💡 金色のバーにお題、①〜⑩のマスに答えを入力します。各マスへ画像をドラッグ＆ドロップ（または「🖼画像」）すると答えに画像を付けられます。<br>
+        発表時は <kbd>F1</kbd>〜<kbd>F10</kbd>（または数字キー <kbd>1</kbd>〜<kbd>0</kbd>）で対応する答えが正解音とともにオープンします。入力内容は自動保存されます。
+      </div>
+    </div>
+  </main>
+</div>
+<script src="js/store.js"></script>
+<script src="js/board.js"></script>
+<script>
+let qs = [], cur = 0, saveTimer = null;
+const $ = (id) => document.getElementById(id);
+const board = Board.createBoard('edit');
+$('boardHost').appendChild(board.el);
+
+/* bar input */
+const qInput = document.createElement('input');
+qInput.type = 'text'; qInput.placeholder = 'ここにお題を入力（例：面積が大きい都道府県 ベスト10）';
+board.bar.appendChild(qInput);
+qInput.oninput = () => { qs[cur].text = qInput.value; changed(); };
+
+/* cells */
+const cellUI = board.cells.map((cell, i) => {
+  cell.innerHTML = `<span class="fkey">F${i + 1}</span><div class="thumb hidden-el"><img alt=""><button title="画像を削除">×</button></div>
+    <textarea placeholder="答え${'①②③④⑤⑥⑦⑧⑨⑩'[i]}"></textarea><button class="imgbtn" title="画像を付ける">🖼画像</button><input type="file" accept="image/*" hidden>`;
+  const ta = cell.querySelector('textarea'), thumb = cell.querySelector('.thumb'), file = cell.querySelector('input');
+  ta.oninput = () => { qs[cur].answers[i].text = ta.value; changed(); };
+  ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (cellUI[i + 1]?.ta || qInput).focus(); } };
+  cell.querySelector('.imgbtn').onclick = () => file.click();
+  thumb.querySelector('button').onclick = () => { qs[cur].answers[i].image = null; renderCell(i); changed(); };
+  const setImg = async (f) => {
+    if (!f || !f.type.startsWith('image/')) return;
+    qs[cur].answers[i].image = await Store.fileToDataURL(f, 600); renderCell(i); changed();
+  };
+  file.onchange = () => { setImg(file.files[0]); file.value = ''; };
+  cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drag'); };
+  cell.ondragleave = () => cell.classList.remove('drag');
+  cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); setImg(e.dataTransfer.files[0]); };
+  return { ta, thumb };
+});
+
+function renderCell(i) {
+  const a = qs[cur].answers[i], u = cellUI[i];
+  u.ta.value = a.text || '';
+  u.thumb.classList.toggle('hidden-el', !a.image);
+  if (a.image) u.thumb.querySelector('img').src = a.image;
+}
+function renderEditor() {
+  const q = qs[cur];
+  $('qno').textContent = `第${cur + 1}問`;
+  qInput.value = q.text || '';
+  $('timeLimit').value = q.timeLimit || 60;
+  for (let i = 0; i < 10; i++) renderCell(i);
+  $('qimgPv').innerHTML = q.image ? `<img src="${q.image}">` : '画像なし';
+  $('previewBtn').href = `presenter.html#q=${cur + 1}`;
+}
+function renderList() {
+  const ul = $('qlist'); ul.innerHTML = '';
+  qs.forEach((q, i) => {
+    const li = document.createElement('li');
+    if (i === cur) li.className = 'active';
+    const filled = q.answers.filter((a) => (a.text || '').trim() || a.image).length;
+    li.innerHTML = `<div class="n">第${i + 1}問</div><div class="t"></div><div class="c">答え ${filled}/10</div>`;
+    li.querySelector('.t').textContent = q.text || '（お題未入力）';
+    li.onclick = () => { cur = i; renderAll(); };
+    ul.appendChild(li);
+  });
+}
+function renderAll() { renderList(); renderEditor(); }
+function changed() {
+  $('saved').textContent = '保存中…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => { await Store.saveQuestions(qs); $('saved').textContent = '✓ 保存しました'; renderList(); }, 300);
+}
+$('timeLimit').oninput = () => { qs[cur].timeLimit = Math.max(5, +$('timeLimit').value || 60); changed(); };
+$('addBtn').onclick = () => { qs.push(Store.newQuestion()); cur = qs.length - 1; renderAll(); changed(); qInput.focus(); };
+$('dupBtn').onclick = () => { const c = JSON.parse(JSON.stringify(qs[cur])); c.id = Store.uid(); qs.splice(cur + 1, 0, c); cur++; renderAll(); changed(); };
+$('delBtn').onclick = () => {
+  if (!confirm(`第${cur + 1}問を削除しますか？`)) return;
+  qs.splice(cur, 1); if (!qs.length) qs.push(Store.newQuestion());
+  cur = Math.min(cur, qs.length - 1); renderAll(); changed();
+};
+const move = (d) => { const j = cur + d; if (j < 0 || j >= qs.length) return; [qs[cur], qs[j]] = [qs[j], qs[cur]]; cur = j; renderAll(); changed(); };
+$('upBtn').onclick = () => move(-1);
+$('downBtn').onclick = () => move(1);
+$('qimgBtn').onclick = () => $('qimgFile').click();
+$('qimgFile').onchange = async () => { const f = $('qimgFile').files[0]; if (!f) return; qs[cur].image = await Store.fileToDataURL(f, 1400); $('qimgFile').value = ''; renderEditor(); changed(); };
+$('qimgDel').onclick = () => { qs[cur].image = null; renderEditor(); changed(); };
+
+Store.getQuestions().then((list) => { qs = list; renderAll(); });
+</script>
+</body>
+</html>

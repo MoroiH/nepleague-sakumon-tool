@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>発表者ツール | ネプリーグ_作問ツール</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+<link rel="preload" as="image" href="img/title.png">
+<link rel="preload" as="image" href="img/rule1.png">
+<link rel="preload" as="image" href="img/rule2.png">
+<link rel="preload" as="image" href="img/board.png">
+</head>
+<body class="present">
+<div class="stage" id="stage"></div>
+<div class="hud" id="hud"></div>
+
+<div class="overlay" id="startOv">
+  <div class="box" style="text-align:center">
+    <h2>🎬 発表者ツール</h2>
+    <p class="note" id="startInfo"></p>
+    <p style="margin:22px 0 10px">
+      <button class="btn primary" id="startFs" style="font-size:18px;padding:12px 26px">全画面で開始</button>
+      <button class="btn" id="startWin">ウィンドウのまま開始</button>
+    </p>
+    <p class="note"><kbd>H</kbd> キーでいつでも操作一覧を表示 ／ <a href="index.html" style="color:#9cc3ff">トップへ戻る</a></p>
+  </div>
+</div>
+
+<div class="overlay hidden-el" id="helpOv">
+  <div class="box">
+    <h2>⌨️ 操作一覧</h2>
+    <div class="keys">
+      <span><kbd>→</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>PageDown</kbd></span><span>次のスライド</span>
+      <span><kbd>←</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></span><span>前のスライド</span>
+      <span><kbd>F1</kbd>〜<kbd>F10</kbd> ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>答え①〜⑩を正解音とともにオープン</span>
+      <span><kbd>Shift</kbd>＋<kbd>F1</kbd>〜<kbd>F10</kbd></span><span>その答えを隠す（押し間違いの取り消し）</span>
+      <span><kbd>X</kbd></span><span>不正解音（ブブー）</span>
+      <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>タイマー開始・一時停止 ／ リセット</span>
+      <span><kbd>A</kbd></span><span>残りの答えをすべて赤字で表示</span>
+      <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
+      <span><kbd>P</kbd></span><span>お題の画像を表示／非表示</span>
+      <span><kbd>Home</kbd> ／ <kbd>End</kbd></span><span>最初／最後のスライド</span>
+      <span><kbd>H</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
+    </div>
+    <p class="note" style="margin-top:14px">ノートPCで F キーが効かないときは <kbd>Fn</kbd> を押しながら、または数字キーを使ってください。</p>
+  </div>
+</div>
+
+<script src="js/store.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/board.js"></script>
+<script>
+const FIXED = [
+  { type: 'img', src: 'img/title.png' },
+  { type: 'img', src: 'img/rule1.png' },
+  { type: 'img', src: 'img/rule2.png' },
+];
+const $ = (id) => document.getElementById(id);
+let qs = [], idx = 0, started = false, view = null;
+const state = {};   // question id -> { shown:Set, rest:Set }
+const timer = { qid: null, remain: 0, running: false, iv: null, end: 0 };
+
+const slides = () => FIXED.concat(qs.map((q) => ({ type: 'q', q })));
+const st = (q) => (state[q.id] ||= { shown: new Set(), rest: new Set() });
+const hasAns = (a) => !!((a.text || '').trim() || a.image);
+
+function render() {
+  const list = slides();
+  idx = Math.max(0, Math.min(idx, list.length - 1));
+  const s = list[idx], stage = $('stage');
+  stage.innerHTML = ''; view = null;
+  if (s.type === 'img') {
+    const img = document.createElement('img'); img.className = 'slide-img'; img.src = s.src; stage.appendChild(img);
+  } else buildQuestion(s.q, stage);
+  updateHud();
+}
+
+function buildQuestion(q, stage) {
+  const b = Board.createBoard('present');
+  const s = st(q);
+  const ans = b.cells.map((cell, i) => {
+    const a = q.answers[i] || {};
+    const d = document.createElement('div');
+    d.className = 'ans' + (a.image ? ' has-img' : '');
+    if (a.image) { const im = document.createElement('img'); im.src = a.image; d.appendChild(im); }
+    const t = document.createElement('div'); t.className = 'txt'; t.textContent = a.text || ''; d.appendChild(t);
+    if (s.shown.has(i)) d.classList.add('show');
+    if (s.rest.has(i)) d.classList.add('show', 'rest');
+    cell.appendChild(d);
+    return d;
+  });
+  const qt = document.createElement('div'); qt.className = 'qtext'; qt.textContent = q.text || ''; b.bar.appendChild(qt);
+  const add = (cls, html) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html || ''; b.el.appendChild(e); return e; };
+  const tEl = add('timer');
+  const perfect = add('perfect', '<span>PERFECT!!</span>');
+  const timeup = add('timeup', '<span>TIME UP</span>');
+  const wrong = add('wrongmark', '<span>×</span>');
+  const qimg = add('qimage', q.image ? `<img src="${q.image}">` : '');
+  stage.appendChild(b.el);
+  view = { q, b, ans, qt, tEl, perfect, timeup, wrong, qimg };
+  if (timer.qid !== q.id) resetTimer(q); else drawTimer();
+  requestAnimationFrame(fitAll);
+}
+
+function fitAnswer(t, max) {
+  const d = t.parentElement;
+  const box = { w: d.clientWidth, h: d.clientHeight * (d.classList.contains('has-img') ? 0.36 : 1) };
+  t.style.whiteSpace = 'nowrap'; Board.fitText(t, max, 8, box);
+  const a = parseFloat(t.style.fontSize);
+  t.style.whiteSpace = 'normal'; Board.fitText(t, max, 8, box);
+  const b = parseFloat(t.style.fontSize);
+  if (b < a * 1.3) { t.style.whiteSpace = 'nowrap'; t.style.fontSize = a + 'px'; }
+}
+function fitAll() {
+  if (!view) return;
+  const w = view.b.el.clientWidth;
+  view.ans.forEach((d) => {
+    const t = d.querySelector('.txt');
+    if (t.textContent) fitAnswer(t, Math.round(w * (d.classList.contains('has-img') ? 0.03 : 0.052)));
+  });
+  view.qt.style.padding = `0 ${Math.round(w * 0.045)}px`;
+  Board.fitText(view.qt, Math.round(w * 0.031));
+}
+
+/* ---- answers ---- */
+function revealAnswer(i) {
+  if (!view) return;
+  const a = view.q.answers[i], s = st(view.q);
+  if (!a || !hasAns(a) || s.shown.has(i)) return;
+  s.rest.delete(i); s.shown.add(i);
+  const d = view.ans[i];
+  d.classList.remove('show', 'rest'); void d.offsetWidth; d.classList.add('show');
+  const cell = view.b.cells[i]; cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
+  Sound.play('correct');
+  const total = view.q.answers.filter(hasAns).length;
+  if (total > 0 && s.shown.size === total) {
+    stopTimer();
+    const v = view;
+    setTimeout(() => { if (view !== v) return; v.perfect.classList.add('show'); Sound.play('perfect'); }, 900);
+    setTimeout(() => v.perfect.classList.remove('show'), 5500);
+  }
+}
+function hideAnswer(i) {
+  if (!view) return;
+  const s = st(view.q); s.shown.delete(i); s.rest.delete(i);
+  view.ans[i].classList.remove('show', 'rest');
+  view.perfect.classList.remove('show');
+}
+function revealRest() {
+  if (!view) return;
+  const s = st(view.q), v = view;
+  stopTimer();
+  let k = 0;
+  v.q.answers.forEach((a, i) => {
+    if (!hasAns(a) || s.shown.has(i) || s.rest.has(i)) return;
+    s.rest.add(i);
+    setTimeout(() => { if (view !== v) return; v.ans[i].classList.add('show', 'rest'); }, 180 * k++);
+  });
+}
+function clearAll() {
+  if (!view) return;
+  state[view.q.id] = { shown: new Set(), rest: new Set() };
+  view.ans.forEach((d) => d.classList.remove('show', 'rest'));
+  view.perfect.classList.remove('show'); view.timeup.classList.remove('show');
+  resetTimer(view.q);
+}
+function wrong() {
+  Sound.play('wrong');
+  if (!view) return;
+  const w = view.wrong; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show');
+  clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove('show'), 750);
+}
+
+/* ---- timer ---- */
+function resetTimer(q) {
+  stopTimer(); timer.qid = q.id; timer.remain = q.timeLimit || 60; timer.shown = false; drawTimer();
+}
+function stopTimer() {
+  if (timer.running) { timer.remain = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000)); }
+  timer.running = false; clearInterval(timer.iv); drawTimer();
+}
+function toggleTimer() {
+  if (!view) return;
+  if (timer.running) return stopTimer();
+  if (timer.remain <= 0) resetTimer(view.q);
+  view.timeup.classList.remove('show');
+  timer.shown = true; timer.running = true; timer.end = Date.now() + timer.remain * 1000;
+  let last = timer.remain;
+  clearInterval(timer.iv);
+  timer.iv = setInterval(() => {
+    const r = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000));
+    if (r !== last) {
+      last = r; timer.remain = r;
+      if (r > 0 && r <= 5) Sound.play('tick');
+      if (r === 0) {
+        timer.running = false; clearInterval(timer.iv); Sound.play('timeup');
+        if (view) { const v = view; v.timeup.classList.add('show'); setTimeout(() => v.timeup.classList.remove('show'), 2500); }
+      }
+      drawTimer();
+    }
+  }, 100);
+  drawTimer();
+}
+function drawTimer() {
+  if (!view) return;
+  const e = view.tEl;
+  e.classList.toggle('on', !!timer.shown);
+  e.classList.toggle('warn', timer.shown && timer.remain <= 5);
+  e.textContent = timer.remain;
+}
+
+/* ---- navigation / hud ---- */
+function go(n) {
+  const list = slides();
+  const ni = Math.max(0, Math.min(n, list.length - 1));
+  if (ni === idx && view) return;
+  idx = ni;
+  Store.getQuestions().then((l) => { qs = l; render(); });
+}
+let hudT;
+function updateHud() {
+  const list = slides(), s = list[idx];
+  const label = s.type === 'q' ? `第${idx - FIXED.length + 1}問` : ['タイトル', 'ルール説明1', 'ルール説明2'][idx];
+  $('hud').innerHTML = `${idx + 1} / ${list.length}　${label}　<kbd>H</kbd> 操作一覧`;
+  pokeHud();
+}
+function pokeHud() {
+  $('hud').classList.remove('hidden'); document.body.classList.remove('hide-cursor');
+  clearTimeout(hudT); hudT = setTimeout(() => { $('hud').classList.add('hidden'); document.body.classList.add('hide-cursor'); }, 2500);
+}
+document.addEventListener('mousemove', pokeHud);
+window.addEventListener('resize', () => requestAnimationFrame(fitAll));
+
+function start(fs) {
+  if (started) return; started = true;
+  Sound.unlock();
+  $('startOv').classList.add('hidden-el');
+  if (fs && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  render();
+}
+$('startFs').onclick = () => start(true);
+$('startWin').onclick = () => start(false);
+
+const DIGIT = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Digit7: 6, Digit8: 7, Digit9: 8, Digit0: 9,
+  Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4, Numpad6: 5, Numpad7: 6, Numpad8: 7, Numpad9: 8, Numpad0: 9 };
+document.addEventListener('keydown', (e) => {
+  const fm = /^F([1-9]|10)$/.exec(e.key);
+  if (fm) e.preventDefault();                    // F1ヘルプ / F5再読込 などを無効化
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!started) { if (e.key === 'Enter' || e.key === ' ' || fm) { e.preventDefault(); start(false); } return; }
+  const help = $('helpOv');
+  if (e.key === 'h' || e.key === 'H' || e.key === '?') { help.classList.toggle('hidden-el'); return; }
+  if (e.key === 'Escape') { help.classList.add('hidden-el'); return; }
+  let n = fm ? +fm[1] - 1 : (e.code in DIGIT ? DIGIT[e.code] : -1);
+  if (n >= 0) { e.preventDefault(); e.shiftKey ? hideAnswer(n) : revealAnswer(n); return; }
+  switch (e.key) {
+    case 'ArrowRight': case 'PageDown': case ' ': case 'Enter': e.preventDefault(); go(idx + 1); break;
+    case 'ArrowLeft': case 'PageUp': case 'Backspace': e.preventDefault(); go(idx - 1); break;
+    case 'Home': go(0); break;
+    case 'End': go(slides().length - 1); break;
+    case 'x': case 'X': wrong(); break;
+    case 't': case 'T': toggleTimer(); break;
+    case 'r': case 'R': if (view) { resetTimer(view.q); view.timeup.classList.remove('show'); } break;
+    case 'a': case 'A': revealRest(); break;
+    case 'c': case 'C': clearAll(); break;
+    case 'p': case 'P': if (view && view.q.image) view.qimg.classList.toggle('show'); break;
+  }
+});
+document.addEventListener('click', (e) => { if (started && !e.target.closest('.overlay,.hud')) go(idx + 1); });
+
+(async () => {
+  qs = await Store.getQuestions();
+  Sound.loadAll();
+  const m = /q=(\d+)/.exec(location.hash);
+  if (m) idx = FIXED.length + (+m[1] - 1);
+  $('startInfo').textContent = `スライド：タイトル → ルール説明×2 → 問題 ${qs.length} 問` + (m ? `（第${m[1]}問から開始）` : '');
+})();
+</script>
+</body>
+</html>
