@@ -35,7 +35,7 @@
     <h2>⌨️ 操作一覧</h2>
     <div class="keys">
       <span><kbd>→</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>PageDown</kbd></span><span>次へ（問題の2枚目からはジャンル選択へ戻る）</span>
-      <span><kbd>←</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></span><span>前へ（問題選択 → ジャンル選択 へ戻る）</span>
+      <span><kbd>←</kbd> <kbd>Backspace</kbd> <kbd>PageUp</kbd></span><span>前の画面に戻る（ブラウザの「戻る」・マウスの戻るボタン・画面右下の「◀ 戻る」でも可）</span>
       <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ</span>
       <span><kbd>G</kbd> ／ <kbd>End</kbd></span><span>ジャンル選択画面へ移動</span>
       <span><kbd>1</kbd>〜<kbd>9</kbd> ／ <kbd>0</kbd></span><span>答え①〜⑨ ／ ⑩ の「？」がはがれて、正解音とともにオープン</span>
@@ -292,10 +292,26 @@ function drawTimer() {
 }
 
 /* ---- navigation / hud ---- */
-async function goto(p) {
+/* 画面の履歴：← / Backspace / PageUp / ブラウザの戻る / マウスの戻るボタン で前の画面へ */
+let navN = 0;
+async function goto(p, replace) {
   pos = p;
+  if (replace) history.replaceState({ pos, n: navN }, '');
+  else history.pushState({ pos, n: ++navN }, '');
   qs = await Store.getQuestions();
   render();
+}
+window.addEventListener('popstate', async (e) => {
+  if (!started || !e.state || !e.state.pos) return;
+  navN = e.state.n; pos = e.state.pos;
+  qs = await Store.getQuestions();
+  render();
+});
+function canBack() { return navN > 0 || !(pos.mode === 'deck' && pos.i === 0); }
+function back() {
+  $('helpOv').classList.add('hidden-el');
+  if (navN > 0) history.back();   // 直前に表示していた画面へ
+  else prev();                    // 履歴がない時は1つ前の段階へ
 }
 function next() {
   switch (pos.mode) {
@@ -326,7 +342,8 @@ function updateHud() {
     intro: () => `${qLabel(pos.qi)}（1枚目）`,
     board: () => `${qLabel(pos.qi)}（2枚目）`,
   }[pos.mode]();
-  $('hud').innerHTML = `${label}　<kbd>H</kbd> 操作一覧`;
+  $('hud').innerHTML = `<button class="hud-back" ${canBack() ? '' : 'disabled'}>◀ 戻る</button>${label}　<kbd>H</kbd> 操作一覧`;
+  $('hud').querySelector('.hud-back').onclick = (e) => { e.stopPropagation(); back(); };
   pokeHud();
 }
 function pokeHud() {
@@ -341,6 +358,7 @@ function start(fs) {
   Sound.unlock();
   $('startOv').classList.add('hidden-el');
   if (fs && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  history.replaceState({ pos, n: 0 }, '');
   render();
 }
 $('startFs').onclick = () => start(true);
@@ -367,7 +385,7 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowRight': case 'PageDown': case ' ': case 'Enter':
       if (e.target.closest && e.target.closest('button') && e.key !== 'ArrowRight' && e.key !== 'PageDown') return; // ボタン上の Enter はボタン操作
       e.preventDefault(); next(); break;
-    case 'ArrowLeft': case 'PageUp': case 'Backspace': e.preventDefault(); prev(); break;
+    case 'ArrowLeft': case 'PageUp': case 'Backspace': case 'BrowserBack': e.preventDefault(); back(); break;
     case 'Home': goto({ mode: 'deck', i: 0 }); break;
     case 'End': case 'g': case 'G': goto({ mode: 'genres' }); break;
     case 'x': case 'X': wrong(); break;
