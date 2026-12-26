@@ -44,7 +44,6 @@
       <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>タイマー開始・一時停止 ／ リセット</span>
       <span><kbd>A</kbd></span><span>残りの答えをすべて赤字で表示</span>
       <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
-      <span><kbd>P</kbd></span><span>お題の画像を表示／非表示</span>
       <span><kbd>Home</kbd></span><span>最初のスライド</span>
       <span><kbd>H</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
     </div>
@@ -171,9 +170,8 @@ function buildQuestion(q, stage) {
   const perfect = add('perfect', '<span>PERFECT!!</span>');
   const timeup = add('timeup', '<span>TIME UP</span>');
   const wrong = add('wrongmark', '<span>×</span>');
-  const qimg = add('qimage', q.image ? `<img src="${q.image}">` : '');
   stage.appendChild(b.el);
-  view = { q, b, cvs, qt, tEl, perfect, timeup, wrong, qimg };
+  view = { q, b, cvs, qt, tEl, perfect, timeup, wrong };
   if (timer.qid !== q.id) resetTimer(q); else drawTimer();
   requestAnimationFrame(fitAll);
 }
@@ -377,7 +375,6 @@ document.addEventListener('keydown', (e) => {
     case 'r': case 'R': if (view && view.q) { resetTimer(view.q); view.timeup.classList.remove('show'); } break;
     case 'a': case 'A': revealRest(); break;
     case 'c': case 'C': clearAll(); break;
-    case 'p': case 'P': if (view && view.q && view.q.image) view.qimg.classList.toggle('show'); break;
   }
 });
 /* クリックで進むのは冒頭スライドと問題の1枚目のみ（ボード上の誤クリックで進まないように） */

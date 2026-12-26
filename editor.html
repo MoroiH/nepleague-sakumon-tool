@@ -71,16 +71,6 @@
           </div>
         </div>
       </div>
-      <div class="qimg">
-        <div class="pv" id="qimgPv">画像なし</div>
-        <div>
-          <b>お題の画像（任意）</b>
-          <p class="note" style="margin:4px 0 8px">発表中に <kbd>P</kbd> キーで表示／非表示できます。</p>
-          <button class="btn small" id="qimgBtn">画像を選ぶ</button>
-          <button class="btn small" id="qimgDel">削除</button>
-          <input type="file" id="qimgFile" accept="image/*" hidden>
-        </div>
-      </div>
       <div class="help">
         💡 金色のバーにお題を入力し、①〜⑩のマスをクリックして解答の画像・文字を入れます（画像はマスを選んで <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付けできます）。そのあと「？」ブロックで隠したい場所を自由に指定してください。<br>
         「出題時／正解時」の切り替えで、発表時の見え方を確認できます。<br>
@@ -279,7 +269,6 @@ function renderEditor() {
   $('genre').value = q.genre || '';
   for (let i = 0; i < 10; i++) renderCell(i);
   renderPanel();
-  $('qimgPv').innerHTML = q.image ? `<img src="${q.image}">` : '画像なし';
   $('previewBtn').href = `presenter.html#q=${cur + 1}`;
 }
 function renderList() {
@@ -319,9 +308,6 @@ $('delBtn').onclick = () => {
 const move = (d) => { const j = cur + d; if (j < 0 || j >= qs.length) return; [qs[cur], qs[j]] = [qs[j], qs[cur]]; cur = j; renderAll(); changed(); };
 $('upBtn').onclick = () => move(-1);
 $('downBtn').onclick = () => move(1);
-$('qimgBtn').onclick = () => $('qimgFile').click();
-$('qimgFile').onchange = async () => { const f = $('qimgFile').files[0]; if (!f) return; qs[cur].image = await Store.fileToDataURL(f, 1400); $('qimgFile').value = ''; renderEditor(); changed(); };
-$('qimgDel').onclick = () => { qs[cur].image = null; renderEditor(); changed(); };
 
 Store.getQuestions().then((list) => { qs = list; renderAll(); });
 </script>

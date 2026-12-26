@@ -29,7 +29,7 @@
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function newQuestion() {
-    return { id: uid(), genre: '', text: '', image: null, timeLimit: 60,
+    return { id: uid(), genre: '', text: '', timeLimit: 60,
       answers: Array.from({ length: 10 }, () => ({ text: '', image: null, masks: [] })) };
   }
   function sample() {
