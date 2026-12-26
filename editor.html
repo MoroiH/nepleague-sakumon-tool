@@ -49,9 +49,10 @@
           <div class="cp-col">
             <h4>① 解答の画像</h4>
             <div class="cp-thumb" id="cpThumb">画像なし</div>
+            <button class="btn small primary" id="cpPaste" title="コピーした画像を貼り付け（Ctrl+V でも可）">📋 貼り付け</button>
             <button class="btn small" id="cpImgBtn">画像を選ぶ</button>
             <button class="btn small" id="cpImgDel">削除</button>
-            <p class="note" style="margin:6px 0 0">マスへ直接ドラッグ＆ドロップでもOK</p>
+            <p class="note" style="margin:6px 0 0;line-height:1.6">マスを選んで <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付け、またはマスへドラッグ＆ドロップでもOK</p>
           </div>
           <div class="cp-col">
             <h4>② 解答の文字（任意・改行できます）</h4>
@@ -81,10 +82,10 @@
         </div>
       </div>
       <div class="help">
-        💡 金色のバーにお題を入力し、①〜⑩のマスをクリックして解答の画像・文字を入れます。そのあと「？」ブロックで隠したい場所を自由に指定してください。<br>
+        💡 金色のバーにお題を入力し、①〜⑩のマスをクリックして解答の画像・文字を入れます（画像はマスを選んで <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付けできます）。そのあと「？」ブロックで隠したい場所を自由に指定してください。<br>
         「出題時／正解時」の切り替えで、発表時の見え方を確認できます。<br>
         ジャンルを入れると、発表者ツールのジャンル選択画面にそのジャンルのボタンが表示されます（未入力は「その他」）。<br>
-        発表時は <kbd>F1</kbd>〜<kbd>F10</kbd>（または数字キー <kbd>1</kbd>〜<kbd>0</kbd>）で対応するマスの「？」がはがれて答えが現れます（？ブロックがないマスはマス全体が現れます）。入力内容は自動保存されます。
+        発表時は数字キー <kbd>1</kbd>〜<kbd>9</kbd>・<kbd>0</kbd>（⑩）で対応するマスの「？」がはがれて答えが現れます（？ブロックがないマスはマス全体が現れます）。入力内容は自動保存されます。
       </div>
     </div>
   </main>
@@ -118,8 +119,9 @@ function renderCell(i) {
   cell.querySelectorAll('.ph,.fk').forEach((e) => e.remove());
   const cv = Board.renderCell(cell, a, i);
   cv.querySelectorAll('.mask').forEach((m) => m.insertAdjacentHTML('beforeend', HANDLES));
-  if (!Board.hasContent(a) && !(a.masks || []).length) cell.insertAdjacentHTML('beforeend', `<div class="ph"><b>${CIRC[i]}</b>クリックして編集</div>`);
-  cell.insertAdjacentHTML('beforeend', `<span class="fk">F${i + 1}</span>`);
+  const busy = Board.hasContent(a) || (a.masks || []).length;
+  if (!a.image) cell.insertAdjacentHTML('beforeend', `<div class="ph${busy ? ' small' : ''}">${busy ? '' : `<b>${CIRC[i]}</b>`}<span class="ph-a">クリックして選択</span><span class="ph-b"><kbd>Ctrl</kbd>+<kbd>V</kbd> で画像を貼り付け<br>（もう一度クリックで画像ファイルを選ぶ）</span></div>`);
+  cell.insertAdjacentHTML('beforeend', `<span class="fk" title="発表時にこのキーで正解">${(i + 1) % 10}</span>`);
   cell.classList.toggle('sel', i === sel);
   Board.fitCell(cell, board.el.clientWidth);
 }
@@ -127,7 +129,7 @@ const defaults = (a) => ({ tpos: a.tpos || (a.image ? 'bottom' : 'middle'), tsiz
 function renderPanel() {
   const a = ans(sel), d = defaults(a);
   $('cpTitle').textContent = `答え${CIRC[sel]}の編集`;
-  $('cpKeys').innerHTML = `発表時は <kbd>F${sel + 1}</kbd> または <kbd>${(sel + 1) % 10}</kbd> で正解`;
+  $('cpKeys').innerHTML = `発表時は <kbd>${(sel + 1) % 10}</kbd> キーで正解`;
   $('cpThumb').innerHTML = a.image ? `<img src="${a.image}" alt="">` : '画像なし';
   $('cpImgDel').disabled = !a.image;
   if (document.activeElement !== $('cpText')) $('cpText').value = a.text || '';
@@ -141,6 +143,7 @@ function renderPanel() {
 }
 function select(i) {
   sel = (i + 10) % 10;
+  if (document.activeElement && document.activeElement.blur && document.activeElement !== document.body) document.activeElement.blur();  // Ctrl+V をマスへの貼り付けにする
   board.cells.forEach((c, k) => c.classList.toggle('sel', k === sel));
   renderPanel();
 }
@@ -191,7 +194,9 @@ board.el.addEventListener('pointermove', (e) => {
 function endDrag() {
   if (!drag) return;
   const a = ans(drag.i), m = a.masks[drag.k];
-  if (drag.kind === 'draw' && (m.w < 0.04 || m.h < 0.04)) a.masks.splice(drag.k, 1);
+  const click = drag.kind === 'draw' && (m.w < 0.04 || m.h < 0.04);
+  if (click) a.masks.splice(drag.k, 1);
+  if (click && !a.image) { drag = null; renderCell(sel); cellFile.click(); return; }   // 画像のない選択中マスをクリック → ファイル選択
   a.masks.forEach((mm) => ['x', 'y', 'w', 'h'].forEach((k) => (mm[k] = Math.round(mm[k] * 10000) / 10000)));
   const i = drag.i; drag = null; updateCell(i);
 }
@@ -203,6 +208,42 @@ board.cells.forEach((cell, i) => {
   cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); setCellImage(i, e.dataTransfer.files[0]); };
 });
 new ResizeObserver(() => board.cells.forEach((c) => Board.fitCell(c, board.el.clientWidth))).observe(board.el);
+
+/* 画像の貼り付け（Ctrl+V / 貼り付けボタン） */
+let toastT;
+function toast(msg, warn) {
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.className = 'toast show' + (warn ? ' warn' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), warn ? 4500 : 2200);
+}
+async function pasteBlob(blob) {
+  const i = sel;
+  await setCellImage(i, new File([blob], 'paste', { type: blob.type || 'image/png' }));
+  toast(`答え${CIRC[i]}に画像を貼り付けました`);
+}
+document.addEventListener('paste', async (e) => {
+  const dt = e.clipboardData; if (!dt) return;
+  const item = [...dt.items].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+  if (item) { e.preventDefault(); return pasteBlob(item.getAsFile()); }
+  if (e.target.closest && e.target.closest('input, textarea')) return;   // 文字入力欄では普通の貼り付け
+  const m = /<img[^>]+src=["']([^"']+)["']/i.exec(dt.getData('text/html') || '');
+  e.preventDefault();
+  if (m) {
+    try { const b = await (await fetch(m[1])).blob(); if (!b.type.startsWith('image/')) throw 0; return pasteBlob(b); }
+    catch (err) { return toast('この画像はそのまま貼り付けできませんでした。画像を右クリック →「画像をコピー」してから貼り付けてください', true); }
+  }
+  toast('クリップボードに画像がありません。画像をコピーしてから Ctrl+V を押してください', true);
+});
+$('cpPaste').onclick = async () => {
+  try {
+    for (const it of await navigator.clipboard.read()) {
+      const t = it.types.find((x) => x.startsWith('image/'));
+      if (t) return pasteBlob(await it.getType(t));
+    }
+    toast('クリップボードに画像がありません。画像をコピーしてから押してください', true);
+  } catch (err) { toast('貼り付けできませんでした。マスを選んで Ctrl+V を押してください', true); }
+};
 
 /* 編集パネル */
 $('cpPrev').onclick = () => select(sel - 1);

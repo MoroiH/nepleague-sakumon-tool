@@ -206,3 +206,14 @@ body.present::before,body.present::after{display:none}
 .mask-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
 .mask-list li{font-size:12px;background:#ffdc3a;border:1px solid #333;border-radius:4px;padding:2px 4px 2px 8px;display:flex;align-items:center;gap:4px;font-weight:700}
 .mask-list li button{border:none;background:#c00000;color:#fff;border-radius:3px;font-size:11px;padding:1px 5px}
+.board.edit .ph{text-align:center;line-height:1.5}
+.board.edit .ph .ph-b{display:none;color:#2f6fe0}
+.board.edit .cell.sel .ph .ph-a{display:none}
+.board.edit .cell.sel .ph .ph-b{display:block}
+.board.edit .ph kbd{font-size:.95em;padding:0 .35em}
+.board.edit .fk{font-size:1.25cqw;min-width:1.7cqw;text-align:center;background:#fff;border:.1cqw solid #9aa1ad;border-bottom-width:.25cqw;color:#1d2230}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:60;background:#1f5fd6;color:#fff;font-weight:700;padding:10px 18px;border-radius:10px;box-shadow:0 6px 20px #0004;transition:opacity .25s,transform .25s;max-width:90vw}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.warn{background:#c00000}
+.board.edit .ph.small{inset:auto 0 auto 0;top:17%;font-size:.95cqw}
+.board.edit .ph.small .ph-a{display:none}
