@@ -38,7 +38,7 @@
       <span><kbd>←</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></span><span>前へ（問題選択 → ジャンル選択 へ戻る）</span>
       <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ</span>
       <span><kbd>G</kbd> ／ <kbd>End</kbd></span><span>ジャンル選択画面へ移動</span>
-      <span><kbd>F1</kbd>〜<kbd>F10</kbd> ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>答え①〜⑩を正解音とともにオープン</span>
+      <span><kbd>F1</kbd>〜<kbd>F10</kbd> ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>答え①〜⑩の「？」がはがれて、正解音とともにオープン</span>
       <span><kbd>Shift</kbd>＋<kbd>F1</kbd>〜<kbd>F10</kbd></span><span>その答えを隠す（押し間違いの取り消し）</span>
       <span><kbd>X</kbd></span><span>不正解音（ブブー）</span>
       <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>タイマー開始・一時停止 ／ リセット</span>
@@ -158,16 +158,12 @@ function buildQuestionMenu(stage, genre) {
 function buildQuestion(q, stage) {
   const b = Board.createBoard('present');
   const s = st(q);
-  const ans = b.cells.map((cell, i) => {
-    const a = q.answers[i] || {};
-    const d = document.createElement('div');
-    d.className = 'ans' + (a.image ? ' has-img' : '');
-    if (a.image) { const im = document.createElement('img'); im.src = a.image; d.appendChild(im); }
-    const t = document.createElement('div'); t.className = 'txt'; t.textContent = a.text || ''; d.appendChild(t);
-    if (s.shown.has(i)) d.classList.add('show');
-    if (s.rest.has(i)) d.classList.add('show', 'rest');
-    cell.appendChild(d);
-    return d;
+  const cvs = b.cells.map((cell, i) => {
+    const cv = Board.renderCell(cell, q.answers[i] || {}, i);
+    if (s.shown.has(i) || s.rest.has(i)) setOpen(cell, cv, false);
+    else if (cv.classList.contains('nomask')) cv.classList.add('concealed');   // ？なし：マス全体を隠す
+    if (s.rest.has(i)) cell.classList.add('rest');
+    return cv;
   });
   const qt = document.createElement('div'); qt.className = 'qtext'; qt.textContent = q.text || ''; b.bar.appendChild(qt);
   const add = (cls, html) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html || ''; b.el.appendChild(e); return e; };
@@ -177,27 +173,35 @@ function buildQuestion(q, stage) {
   const wrong = add('wrongmark', '<span>×</span>');
   const qimg = add('qimage', q.image ? `<img src="${q.image}">` : '');
   stage.appendChild(b.el);
-  view = { q, b, ans, qt, tEl, perfect, timeup, wrong, qimg };
+  view = { q, b, cvs, qt, tEl, perfect, timeup, wrong, qimg };
   if (timer.qid !== q.id) resetTimer(q); else drawTimer();
   requestAnimationFrame(fitAll);
 }
-
-function fitAnswer(t, max) {
-  const d = t.parentElement;
-  const box = { w: d.clientWidth, h: d.clientHeight * (d.classList.contains('has-img') ? 0.36 : 1) };
-  t.style.whiteSpace = 'nowrap'; Board.fitText(t, max, 8, box);
-  const a = parseFloat(t.style.fontSize);
-  t.style.whiteSpace = 'normal'; Board.fitText(t, max, 8, box);
-  const b = parseFloat(t.style.fontSize);
-  if (b < a * 1.3) { t.style.whiteSpace = 'nowrap'; t.style.fontSize = a + 'px'; }
+/* マスを開く：？ブロックをはがす（？なしのマスは全体を表示） */
+function setOpen(cell, cv, animate) {
+  const masks = cv.querySelectorAll('.mask');
+  if (masks.length) {
+    masks.forEach((m, k) => {
+      m.classList.remove('peel', 'gone');
+      if (!animate) { m.classList.add('gone'); return; }
+      m.style.animationDelay = k * 0.08 + 's';
+      void m.offsetWidth; m.classList.add('peel');
+      m.addEventListener('animationend', () => m.classList.add('gone'), { once: true });
+    });
+  } else {
+    cv.classList.remove('concealed', 'pop');
+    if (animate) { void cv.offsetWidth; cv.classList.add('pop'); }
+  }
+}
+function setClosed(cell, cv) {
+  cell.classList.remove('rest');
+  cv.querySelectorAll('.mask').forEach((m) => { m.classList.remove('peel', 'gone'); m.style.animationDelay = ''; });
+  if (cv.classList.contains('nomask')) cv.classList.add('concealed');
 }
 function fitAll() {
   if (!view || !view.q) return;
   const w = view.b.el.clientWidth;
-  view.ans.forEach((d) => {
-    const t = d.querySelector('.txt');
-    if (t.textContent) fitAnswer(t, Math.round(w * (d.classList.contains('has-img') ? 0.03 : 0.052)));
-  });
+  view.b.cells.forEach((c) => Board.fitCell(c, w));
   view.qt.style.padding = `0 ${Math.round(w * 0.045)}px`;
   Board.fitText(view.qt, Math.round(w * 0.031));
 }
@@ -206,13 +210,13 @@ function fitAll() {
 function revealAnswer(i) {
   if (!view || !view.q) return;
   const a = view.q.answers[i], s = st(view.q);
-  if (!a || !hasAns(a) || s.shown.has(i)) return;
-  s.rest.delete(i); s.shown.add(i);
-  const d = view.ans[i];
-  d.classList.remove('show', 'rest'); void d.offsetWidth; d.classList.add('show');
-  const cell = view.b.cells[i]; cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
+  if (!a || (!Board.hasContent(a) && !(a.masks || []).length) || s.shown.has(i)) return;
+  const cell = view.b.cells[i];
+  s.rest.delete(i); s.shown.add(i); cell.classList.remove('rest');
+  setOpen(cell, view.cvs[i], true);
+  cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
   Sound.play('correct');
-  const total = view.q.answers.filter(hasAns).length;
+  const total = view.q.answers.filter((x) => Board.hasContent(x) || (x.masks || []).length).length;
   if (total > 0 && s.shown.size === total) {
     stopTimer();
     const v = view;
@@ -223,7 +227,7 @@ function revealAnswer(i) {
 function hideAnswer(i) {
   if (!view || !view.q) return;
   const s = st(view.q); s.shown.delete(i); s.rest.delete(i);
-  view.ans[i].classList.remove('show', 'rest');
+  setClosed(view.b.cells[i], view.cvs[i]);
   view.perfect.classList.remove('show');
 }
 function revealRest() {
@@ -232,15 +236,15 @@ function revealRest() {
   stopTimer();
   let k = 0;
   v.q.answers.forEach((a, i) => {
-    if (!hasAns(a) || s.shown.has(i) || s.rest.has(i)) return;
+    if ((!Board.hasContent(a) && !(a.masks || []).length) || s.shown.has(i) || s.rest.has(i)) return;
     s.rest.add(i);
-    setTimeout(() => { if (view !== v) return; v.ans[i].classList.add('show', 'rest'); }, 180 * k++);
+    setTimeout(() => { if (view !== v) return; v.b.cells[i].classList.add('rest'); setOpen(v.b.cells[i], v.cvs[i], true); }, 200 * k++);
   });
 }
 function clearAll() {
   if (!view || !view.q) return;
   state[view.q.id] = { shown: new Set(), rest: new Set() };
-  view.ans.forEach((d) => d.classList.remove('show', 'rest'));
+  view.b.cells.forEach((c, i) => setClosed(c, view.cvs[i]));
   view.perfect.classList.remove('show'); view.timeup.classList.remove('show');
   resetTimer(view.q);
 }

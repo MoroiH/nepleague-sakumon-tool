@@ -18,16 +18,9 @@ kbd{display:inline-block;min-width:1.8em;padding:1px 6px;border:1px solid #a9aeb
 
 /* ===== Board ===== */
 .board{position:relative;aspect-ratio:16/9;width:100%;background:#fff url(../img/board.png) center/100% 100% no-repeat;container-type:inline-size;user-select:none;overflow:hidden}
-.board .cell{position:absolute;padding:5cqw 1.2cqw 1.6cqw;display:flex;align-items:center;justify-content:center}
+.board .cell{position:absolute}
 .board .bar{position:absolute;display:flex;align-items:center;justify-content:center}
 
-/* answer (presenter) */
-.ans{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4cqw;visibility:hidden}
-.ans img{max-width:100%;min-height:0;flex:1 1 auto;object-fit:contain}
-.ans .txt{width:100%;flex:0 0 auto;overflow:hidden;text-align:center;font-weight:900;color:#000;line-height:1.2;word-break:break-all;letter-spacing:-.02em}
-.ans.has-img .txt{max-height:none}
-.ans.show{visibility:visible;animation:pop .42s cubic-bezier(.2,1.6,.4,1)}
-.ans.rest .txt{color:var(--red)}
 .cell.flash::after{content:"";position:absolute;inset:0;background:radial-gradient(circle,#fff8b0 0%,#ffd84a66 45%,transparent 75%);animation:flash .6s ease-out forwards;pointer-events:none}
 @keyframes pop{0%{transform:scale(.2) rotateX(90deg);opacity:0}60%{opacity:1}100%{transform:scale(1) rotateX(0)}}
 @keyframes flash{from{opacity:1}to{opacity:0}}
@@ -72,17 +65,7 @@ kbd{display:inline-block;min-width:1.8em;padding:1px 6px;border:1px solid #a9aeb
 .toolbar input[type=number]{width:70px;padding:5px;border-radius:6px;border:1px solid #b9bec8;background:#fff;color:#1d2230}
 .saved{color:#16833a;font-size:13px;margin-left:auto}
 .edit-wrap{max-width:1200px}
-.board.edit .cell{padding:6.2cqw .8cqw .8cqw;flex-direction:column;gap:.5cqw}
-.board.edit .cell textarea{flex:1 1 auto;width:100%;min-height:0;resize:none;border:2px dashed #c9cdd8;border-radius:6px;background:#ffffffcc;text-align:center;font-weight:900;color:#000;font-size:2.3cqw;line-height:1.15;padding:.6cqw;outline:none;display:flex}
 .board{box-shadow:0 6px 20px #0002}
-.board.edit .cell textarea:focus{border-color:var(--accent);border-style:solid;background:#fff}
-.board.edit .cell .fkey{position:absolute;top:1.2cqw;right:1cqw;font-size:1.2cqw;font-weight:700;color:#7a8090;background:#eef0f5;border-radius:4px;padding:.1cqw .5cqw}
-.board.edit .cell .thumb{flex:0 0 auto;height:40%;max-width:100%;display:flex;align-items:center;justify-content:center;position:relative}
-.board.edit .cell .thumb img{max-height:100%;max-width:100%;object-fit:contain;border-radius:4px}
-.board.edit .cell .thumb button{position:absolute;top:-.4cqw;right:-.4cqw;width:1.9cqw;height:1.9cqw;border-radius:50%;border:none;background:var(--red);color:#fff;font-size:1.2cqw;line-height:1;padding:0}
-.board.edit .cell .imgbtn{position:absolute;bottom:.7cqw;right:.7cqw;font-size:1.05cqw;border:1px solid #bbb;background:#fff;color:#333;border-radius:4px;padding:.15cqw .5cqw;opacity:.75}
-.board.edit .cell .imgbtn:hover{opacity:1}
-.board.edit .cell.drag{outline:4px solid var(--accent);outline-offset:-4px}
 .board.edit .bar input{width:100%;height:100%;border:2px dashed #b5932b;border-radius:6px;background:#fff6c8aa;text-align:center;font-weight:900;font-size:2.2cqw;color:#000;outline:none}
 .board.edit .bar input:focus{border-style:solid;background:#fffbe2}
 .qimg{display:flex;gap:14px;align-items:center;margin-top:16px;background:#ffffffd9;border:1px solid var(--line);border-radius:10px;padding:12px}
@@ -157,3 +140,69 @@ body.present::before,body.present::after{display:none}
 /* 作問：ジャンル表示 */
 .qlist li .g{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#2f6fe0;border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:1px}
 .toolbar input[type=text]{width:150px;padding:5px 8px;border-radius:6px;border:1px solid #b9bec8;background:#fff;color:#1d2230}
+
+/* ===== 答えマス（画像・文字・？ブロック） ===== */
+.cv{position:absolute;inset:.12cqw;overflow:hidden}
+.cv .cimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
+.cv .badge{position:absolute;z-index:2;left:.22cqw;top:.3cqw;width:3.45cqw;height:3.45cqw;border-radius:50%;background:#fff;border:.2cqw solid #111;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:900 2.3cqw/1 Arial,"Helvetica Neue",sans-serif;color:#111}
+.cv .badge.two{font-size:1.8cqw;letter-spacing:-.12cqw}
+.ctext{position:absolute;z-index:1;left:1.5%;right:1.5%;display:flex;justify-content:center;pointer-events:none}
+.ctext.pos-bottom{top:46%;bottom:2.5%;align-items:flex-end}
+.ctext.pos-middle{top:20%;bottom:8%;align-items:center}
+.ctext.pos-top{top:19%;bottom:44%;align-items:flex-start}
+.ctext .tx{position:relative;display:block;width:100%;overflow:hidden;padding:0 .16em;text-align:center;font-weight:900;line-height:1.16;word-break:break-all;isolation:isolate;letter-spacing:-.01em;
+  font-family:"HGP創英角ﾎﾟｯﾌﾟ体","HGS創英角ﾎﾟｯﾌﾟ体","HG創英角ﾎﾟｯﾌﾟ体","Hiragino Maru Gothic ProN","Yu Gothic UI","Meiryo",sans-serif}
+.ctext .tx::before{content:attr(data-text);position:absolute;inset:0;padding:inherit;z-index:-1;white-space:inherit;-webkit-text-stroke:.3em #fff;text-shadow:.05em .08em .1em #000a}
+.col-pink .tx{color:#ff3b6f}
+.col-black .tx{color:#000}
+.col-black .tx::before{-webkit-text-stroke:.22em #fff;text-shadow:none}
+.cv.has-img .col-black .tx::before{text-shadow:.05em .08em .1em #0008}
+.col-white .tx{color:#fff}
+.col-white .tx::before{-webkit-text-stroke:.26em #1a1a1a}
+.col-blue .tx{color:#1f5fd6}
+.mask{position:absolute;z-index:3;background:#ffdc3a;border:.2cqw solid #1a1a1a;box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:size;box-shadow:0 .12cqw .3cqw #0005}
+.mask>span{font-size:min(78cqh,62cqw);font-weight:900;color:#111;line-height:1;font-family:"Arial Black","Segoe UI Black","Helvetica Neue",Arial,sans-serif;pointer-events:none;transform:translateY(2%)}
+.mask.peel{animation:peel .9s cubic-bezier(.55,0,.8,.35) forwards;transform-origin:0 0;pointer-events:none;z-index:6}
+.mask.gone{display:none}
+@keyframes peel{0%{transform:none}20%{transform:rotate(-8deg) scale(1.06);box-shadow:.5cqw .9cqw 1cqw #0006}100%{transform:translate(20%,190%) rotate(42deg);opacity:0}}
+@keyframes pop{0%{transform:scale(.2) rotateX(90deg);opacity:0}60%{opacity:1}100%{transform:scale(1) rotateX(0)}}
+.board.present .cv.concealed{visibility:hidden}
+.board.present .cv.pop{animation:pop .42s cubic-bezier(.2,1.6,.4,1)}
+.cell.rest .cv::after{content:"";position:absolute;inset:0;z-index:5;box-shadow:inset 0 0 0 .42cqw #d00000;pointer-events:none}
+.cell.rest .col-black .tx{color:#c00000}
+
+/* ===== 作問：マスの選択と？ブロック編集 ===== */
+.board-tools{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px;color:var(--sub);flex-wrap:wrap}
+.seg{border:1px solid #b9bec8;background:#fff;border-radius:6px;padding:3px 10px;font-size:12px;font-weight:700;color:#333}
+.seg.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.board.edit{touch-action:none}
+.board.edit .cell{cursor:pointer}
+.board.edit .cell:hover{outline:3px solid #2f6fe077;outline-offset:-3px;z-index:1}
+.board.edit .cell.sel{outline:4px solid var(--accent);outline-offset:-4px;z-index:2;cursor:crosshair}
+.board.edit .cell.drag{outline:4px dashed var(--orange);outline-offset:-4px}
+.board.edit .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.3cqw;color:#9aa1ad;font-size:1.2cqw;font-weight:700;pointer-events:none}
+.board.edit .ph b{font-size:1.7cqw;color:#b5bbc6}
+.board.edit .fk{position:absolute;z-index:7;right:.5cqw;top:.5cqw;font-size:1cqw;font-weight:700;color:#5d6475;background:#ffffffd9;border-radius:.3cqw;padding:0 .45cqw;pointer-events:none}
+.board.edit.view-quiz .cv.nomask:not(.empty)::after{content:"正解までマス全体を隠す";position:absolute;z-index:5;left:.4cqw;right:.4cqw;bottom:.4cqw;text-align:center;background:#333c;color:#fff;font-size:1cqw;padding:.15cqw .4cqw;border-radius:.3cqw}
+.board.edit.view-answer .mask{display:none}
+.board.edit .mask{opacity:.96}
+.board.edit .cell.sel .mask{cursor:move;outline:.15cqw dashed #2f6fe0;outline-offset:.1cqw}
+.board.edit .cell.sel .mask:hover{opacity:.62}
+.board.edit .mask .mx,.board.edit .mask .mh{display:none;position:absolute;z-index:2;align-items:center;justify-content:center}
+.board.edit .cell.sel .mask .mx,.board.edit .cell.sel .mask .mh{display:flex}
+.board.edit .mask .mx{top:-.9cqw;right:-.9cqw;width:1.8cqw;height:1.8cqw;border-radius:50%;background:#c00000;color:#fff;border:.15cqw solid #fff;font-size:1.2cqw;font-weight:900;cursor:pointer;line-height:1}
+.board.edit .mask .mh{right:-.55cqw;bottom:-.55cqw;width:1.1cqw;height:1.1cqw;background:#2f6fe0;border:.15cqw solid #fff;cursor:nwse-resize}
+.cellpanel{margin-top:14px;background:#ffffffe6;border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 4px 14px #0001}
+.cp-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.cp-head b{font-size:17px;color:#1f5fd6}
+.cp-head .sp{flex:1}
+.cp-body{display:grid;grid-template-columns:210px 1.1fr 1fr;gap:18px}
+.cp-col h4{margin:0 0 6px;font-size:13px;color:var(--sub)}
+.cp-thumb{width:100%;height:118px;border:1px dashed #a9aeb8;border-radius:6px;background:#f1f3f6;display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--sub);font-size:12px;margin-bottom:6px}
+.cp-thumb img{width:100%;height:100%;object-fit:cover}
+#cpText{width:100%;resize:vertical;min-height:62px;padding:6px 8px;border-radius:6px;border:1px solid #b9bec8;font-weight:700;font-size:15px}
+.seg-row{display:flex;align-items:center;gap:5px;margin-top:7px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.seg-row>span{width:3.4em}
+.mask-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.mask-list li{font-size:12px;background:#ffdc3a;border:1px solid #333;border-radius:4px;padding:2px 4px 2px 8px;display:flex;align-items:center;gap:4px;font-weight:700}
+.mask-list li button{border:none;background:#c00000;color:#fff;border-radius:3px;font-size:11px;padding:1px 5px}

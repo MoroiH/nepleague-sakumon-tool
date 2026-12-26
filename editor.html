@@ -33,7 +33,43 @@
         <a class="btn" id="previewBtn" href="presenter.html" target="_blank">▶ この問題を発表者ツールで確認</a>
         <span class="saved" id="saved"></span>
       </div>
+      <div class="board-tools">
+        <span>表示：</span>
+        <button class="seg on" data-view="quiz">出題時（？あり）</button>
+        <button class="seg" data-view="answer">正解時（？がはがれた状態）</button>
+        <span style="margin-left:8px">マスをクリックして選択 → 選択中のマスの上をドラッグすると「？」ブロックを置けます</span>
+      </div>
       <div id="boardHost"></div>
+      <div class="cellpanel" id="cellPanel">
+        <div class="cp-head">
+          <b id="cpTitle">答え①の編集</b><span class="note" id="cpKeys"></span><span class="sp"></span>
+          <button class="btn small" id="cpPrev">◀ 前のマス</button><button class="btn small" id="cpNext">次のマス ▶</button>
+        </div>
+        <div class="cp-body">
+          <div class="cp-col">
+            <h4>① 解答の画像</h4>
+            <div class="cp-thumb" id="cpThumb">画像なし</div>
+            <button class="btn small" id="cpImgBtn">画像を選ぶ</button>
+            <button class="btn small" id="cpImgDel">削除</button>
+            <p class="note" style="margin:6px 0 0">マスへ直接ドラッグ＆ドロップでもOK</p>
+          </div>
+          <div class="cp-col">
+            <h4>② 解答の文字（任意・改行できます）</h4>
+            <textarea id="cpText" rows="2" placeholder="例：ビッグサンダー・&#10;マウンテン"></textarea>
+            <div class="seg-row" data-key="tpos"><span>位置</span><button class="seg" data-v="top">上</button><button class="seg" data-v="middle">中央</button><button class="seg" data-v="bottom">下</button></div>
+            <div class="seg-row" data-key="tsize"><span>大きさ</span><button class="seg" data-v="L">大</button><button class="seg" data-v="M">中</button><button class="seg" data-v="S">小</button></div>
+            <div class="seg-row" data-key="tcolor"><span>色</span><button class="seg" data-v="auto">自動</button><button class="seg" data-v="pink">ピンク</button><button class="seg" data-v="black">黒</button><button class="seg" data-v="white">白</button><button class="seg" data-v="blue">青</button></div>
+          </div>
+          <div class="cp-col">
+            <h4>③ 「？」で隠す場所</h4>
+            <button class="btn small primary" id="cpAddMask">＋ ？ブロックを追加</button>
+            <button class="btn small" id="cpClearMask">すべて削除</button>
+            <p class="note" style="margin:6px 0 0;line-height:1.6">選択中のマスの上をドラッグして範囲を描けます。ブロックはドラッグで移動、右下の■で大きさ変更、×で削除。</p>
+            <ul class="mask-list" id="cpMasks"></ul>
+            <p class="note" id="cpMaskNote" style="margin:6px 0 0"></p>
+          </div>
+        </div>
+      </div>
       <div class="qimg">
         <div class="pv" id="qimgPv">画像なし</div>
         <div>
@@ -45,9 +81,10 @@
         </div>
       </div>
       <div class="help">
-        💡 金色のバーにお題、①〜⑩のマスに答えを入力します。各マスへ画像をドラッグ＆ドロップ（または「🖼画像」）すると答えに画像を付けられます。<br>
+        💡 金色のバーにお題を入力し、①〜⑩のマスをクリックして解答の画像・文字を入れます。そのあと「？」ブロックで隠したい場所を自由に指定してください。<br>
+        「出題時／正解時」の切り替えで、発表時の見え方を確認できます。<br>
         ジャンルを入れると、発表者ツールのジャンル選択画面にそのジャンルのボタンが表示されます（未入力は「その他」）。<br>
-        発表時は <kbd>F1</kbd>〜<kbd>F10</kbd>（または数字キー <kbd>1</kbd>〜<kbd>0</kbd>）で対応する答えが正解音とともにオープンします。入力内容は自動保存されます。
+        発表時は <kbd>F1</kbd>〜<kbd>F10</kbd>（または数字キー <kbd>1</kbd>〜<kbd>0</kbd>）で対応するマスの「？」がはがれて答えが現れます（？ブロックがないマスはマス全体が現れます）。入力内容は自動保存されます。
       </div>
     </div>
   </main>
@@ -66,32 +103,133 @@ qInput.type = 'text'; qInput.placeholder = 'ここにお題を入力（例：面
 board.bar.appendChild(qInput);
 qInput.oninput = () => { qs[cur].text = qInput.value; changed(); };
 
-/* cells */
-const cellUI = board.cells.map((cell, i) => {
-  cell.innerHTML = `<span class="fkey">F${i + 1}</span><div class="thumb hidden-el"><img alt=""><button title="画像を削除">×</button></div>
-    <textarea placeholder="答え${'①②③④⑤⑥⑦⑧⑨⑩'[i]}"></textarea><button class="imgbtn" title="画像を付ける">🖼画像</button><input type="file" accept="image/*" hidden>`;
-  const ta = cell.querySelector('textarea'), thumb = cell.querySelector('.thumb'), file = cell.querySelector('input');
-  ta.oninput = () => { qs[cur].answers[i].text = ta.value; changed(); };
-  ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (cellUI[i + 1]?.ta || qInput).focus(); } };
-  cell.querySelector('.imgbtn').onclick = () => file.click();
-  thumb.querySelector('button').onclick = () => { qs[cur].answers[i].image = null; renderCell(i); changed(); };
-  const setImg = async (f) => {
-    if (!f || !f.type.startsWith('image/')) return;
-    qs[cur].answers[i].image = await Store.fileToDataURL(f, 600); renderCell(i); changed();
-  };
-  file.onchange = () => { setImg(file.files[0]); file.value = ''; };
-  cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drag'); };
-  cell.ondragleave = () => cell.classList.remove('drag');
-  cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); setImg(e.dataTransfer.files[0]); };
-  return { ta, thumb };
-});
+/* ---- 答えマス：画像・文字・？ブロック ---- */
+let sel = 0, drag = null;
+const CIRC = '①②③④⑤⑥⑦⑧⑨⑩';
+const ans = (i) => qs[cur].answers[i];
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const HANDLES = '<b class="mx" title="この？ブロックを削除">×</b><i class="mh" title="ドラッグで大きさを変更"></i>';
+board.el.classList.add('view-quiz');
+const cellFile = document.createElement('input');
+cellFile.type = 'file'; cellFile.accept = 'image/*'; cellFile.hidden = true; document.body.appendChild(cellFile);
 
 function renderCell(i) {
-  const a = qs[cur].answers[i], u = cellUI[i];
-  u.ta.value = a.text || '';
-  u.thumb.classList.toggle('hidden-el', !a.image);
-  if (a.image) u.thumb.querySelector('img').src = a.image;
+  const cell = board.cells[i], a = ans(i);
+  cell.querySelectorAll('.ph,.fk').forEach((e) => e.remove());
+  const cv = Board.renderCell(cell, a, i);
+  cv.querySelectorAll('.mask').forEach((m) => m.insertAdjacentHTML('beforeend', HANDLES));
+  if (!Board.hasContent(a) && !(a.masks || []).length) cell.insertAdjacentHTML('beforeend', `<div class="ph"><b>${CIRC[i]}</b>クリックして編集</div>`);
+  cell.insertAdjacentHTML('beforeend', `<span class="fk">F${i + 1}</span>`);
+  cell.classList.toggle('sel', i === sel);
+  Board.fitCell(cell, board.el.clientWidth);
 }
+const defaults = (a) => ({ tpos: a.tpos || (a.image ? 'bottom' : 'middle'), tsize: a.tsize || 'M', tcolor: a.tcolor || 'auto' });
+function renderPanel() {
+  const a = ans(sel), d = defaults(a);
+  $('cpTitle').textContent = `答え${CIRC[sel]}の編集`;
+  $('cpKeys').innerHTML = `発表時は <kbd>F${sel + 1}</kbd> または <kbd>${(sel + 1) % 10}</kbd> で正解`;
+  $('cpThumb').innerHTML = a.image ? `<img src="${a.image}" alt="">` : '画像なし';
+  $('cpImgDel').disabled = !a.image;
+  if (document.activeElement !== $('cpText')) $('cpText').value = a.text || '';
+  document.querySelectorAll('#cellPanel .seg-row').forEach((row) => {
+    row.querySelectorAll('.seg').forEach((b) => b.classList.toggle('on', b.dataset.v === d[row.dataset.key]));
+  });
+  const ms = a.masks || [];
+  $('cpMasks').innerHTML = ms.map((m, k) => `<li>？ブロック${k + 1}<button data-del="${k}">削除</button></li>`).join('');
+  $('cpClearMask').disabled = !ms.length;
+  $('cpMaskNote').textContent = ms.length ? '正解すると「？」がはがれて、下の画像・文字が見えます。' : '？ブロックがない場合は、正解するまでマス全体が隠れます。';
+}
+function select(i) {
+  sel = (i + 10) % 10;
+  board.cells.forEach((c, k) => c.classList.toggle('sel', k === sel));
+  renderPanel();
+}
+function updateCell(i) { renderCell(i); if (i === sel) renderPanel(); changed(); }
+async function setCellImage(i, f) {
+  if (!f || !f.type.startsWith('image/')) return;
+  ans(i).image = await Store.fileToDataURL(f, 900);
+  select(i); updateCell(i);
+}
+
+/* マス上のポインター操作：選択／？ブロックの描画・移動・拡大縮小・削除 */
+board.el.addEventListener('pointerdown', (e) => {
+  const cell = e.target.closest('.cell');
+  if (!cell || e.button !== 0) return;
+  const i = +cell.dataset.i;
+  if (i !== sel) { select(i); e.preventDefault(); return; }
+  if (board.el.classList.contains('view-answer')) return;
+  const a = ans(i); a.masks = a.masks || [];
+  const cv = cell.querySelector('.cv'), r = cv.getBoundingClientRect();
+  const P = (ev) => ({ x: clamp((ev.clientX - r.left) / r.width), y: clamp((ev.clientY - r.top) / r.height) });
+  const p = P(e), mEl = e.target.closest('.mask');
+  if (mEl && e.target.classList.contains('mx')) { a.masks.splice(+mEl.dataset.k, 1); updateCell(i); e.preventDefault(); return; }
+  if (mEl) {
+    const k = +mEl.dataset.k;
+    drag = { i, k, el: mEl, kind: e.target.classList.contains('mh') ? 'resize' : 'move', p0: p, m0: { ...a.masks[k] }, P };
+  } else {
+    const m = { x: p.x, y: p.y, w: 0, h: 0 }; a.masks.push(m);
+    const el = Board.makeMask(m, a.masks.length - 1); el.insertAdjacentHTML('beforeend', HANDLES);
+    cv.appendChild(el); cv.classList.remove('nomask');
+    drag = { i, k: a.masks.length - 1, el, kind: 'draw', p0: p, P };
+  }
+  cell.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+board.el.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const m = ans(drag.i).masks[drag.k], p = drag.P(e), MIN = 0.04;
+  if (drag.kind === 'draw') {
+    m.x = Math.min(p.x, drag.p0.x); m.y = Math.min(p.y, drag.p0.y);
+    m.w = Math.abs(p.x - drag.p0.x); m.h = Math.abs(p.y - drag.p0.y);
+  } else if (drag.kind === 'move') {
+    m.x = clamp(drag.m0.x + p.x - drag.p0.x, 0, 1 - m.w); m.y = clamp(drag.m0.y + p.y - drag.p0.y, 0, 1 - m.h);
+  } else {
+    m.w = clamp(drag.m0.w + p.x - drag.p0.x, MIN, 1 - m.x); m.h = clamp(drag.m0.h + p.y - drag.p0.y, MIN, 1 - m.y);
+  }
+  Board.placeMask(drag.el, m);
+});
+function endDrag() {
+  if (!drag) return;
+  const a = ans(drag.i), m = a.masks[drag.k];
+  if (drag.kind === 'draw' && (m.w < 0.04 || m.h < 0.04)) a.masks.splice(drag.k, 1);
+  a.masks.forEach((mm) => ['x', 'y', 'w', 'h'].forEach((k) => (mm[k] = Math.round(mm[k] * 10000) / 10000)));
+  const i = drag.i; drag = null; updateCell(i);
+}
+board.el.addEventListener('pointerup', endDrag);
+board.el.addEventListener('pointercancel', endDrag);
+board.cells.forEach((cell, i) => {
+  cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drag'); };
+  cell.ondragleave = () => cell.classList.remove('drag');
+  cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); setCellImage(i, e.dataTransfer.files[0]); };
+});
+new ResizeObserver(() => board.cells.forEach((c) => Board.fitCell(c, board.el.clientWidth))).observe(board.el);
+
+/* 編集パネル */
+$('cpPrev').onclick = () => select(sel - 1);
+$('cpNext').onclick = () => select(sel + 1);
+$('cpImgBtn').onclick = () => cellFile.click();
+cellFile.onchange = () => { setCellImage(sel, cellFile.files[0]); cellFile.value = ''; };
+$('cpImgDel').onclick = () => { ans(sel).image = null; updateCell(sel); };
+$('cpText').oninput = () => { ans(sel).text = $('cpText').value; renderCell(sel); changed(); };
+document.querySelectorAll('#cellPanel .seg-row').forEach((row) => {
+  row.addEventListener('click', (e) => {
+    const b = e.target.closest('.seg'); if (!b) return;
+    ans(sel)[row.dataset.key] = b.dataset.v; updateCell(sel);
+  });
+});
+$('cpAddMask').onclick = () => {
+  const a = ans(sel); a.masks = a.masks || [];
+  const top = defaults(a).tpos === 'top';
+  a.masks.push({ x: 0.08, y: top ? 0.2 : 0.62, w: 0.84, h: 0.24 });
+  updateCell(sel);
+};
+$('cpClearMask').onclick = () => { ans(sel).masks = []; updateCell(sel); };
+$('cpMasks').onclick = (e) => { const b = e.target.closest('[data-del]'); if (!b) return; ans(sel).masks.splice(+b.dataset.del, 1); updateCell(sel); };
+document.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('on', x === b));
+  board.el.classList.toggle('view-quiz', b.dataset.view === 'quiz');
+  board.el.classList.toggle('view-answer', b.dataset.view === 'answer');
+});
 function renderEditor() {
   const q = qs[cur];
   $('qno').textContent = `第${cur + 1}問`;
@@ -99,6 +237,7 @@ function renderEditor() {
   $('timeLimit').value = q.timeLimit || 60;
   $('genre').value = q.genre || '';
   for (let i = 0; i < 10; i++) renderCell(i);
+  renderPanel();
   $('qimgPv').innerHTML = q.image ? `<img src="${q.image}">` : '画像なし';
   $('previewBtn').href = `presenter.html#q=${cur + 1}`;
 }

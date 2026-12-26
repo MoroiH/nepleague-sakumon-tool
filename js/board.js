@@ -39,5 +39,57 @@
     }
     el.style.fontSize = best + 'px';
   }
-  window.Board = { createBoard, fitText, W, H };
+
+  /* ---- 答えマスの描画（作問・発表者ツール共通） ----
+     a = { text, image, masks:[{x,y,w,h}] (マス内の 0〜1 の割合), tpos:'top'|'middle'|'bottom', tsize:'L'|'M'|'S', tcolor:'auto'|'pink'|'black'|'white' } */
+  const hasContent = (a) => !!(a && (((a.text || '').trim()) || a.image));
+  function renderCell(cell, a, i) {
+    a = a || {};
+    const old = cell.querySelector('.cv'); if (old) old.remove();
+    const cv = document.createElement('div'); cv.className = 'cv';
+    if (!hasContent(a)) cv.classList.add('empty');
+    if (a.image) {
+      cv.classList.add('has-img');
+      const im = document.createElement('img'); im.className = 'cimg'; im.src = a.image; im.alt = ''; im.draggable = false; cv.appendChild(im);
+      const bd = document.createElement('div'); bd.className = 'badge' + (i === 9 ? ' two' : ''); bd.textContent = i + 1; cv.appendChild(bd);
+    }
+    const text = (a.text || '').replace(/\s+$/, '');
+    if (text.trim()) {
+      const color = a.tcolor && a.tcolor !== 'auto' ? a.tcolor : (a.image ? 'pink' : 'black');
+      const box = document.createElement('div');
+      box.className = `ctext pos-${a.tpos || (a.image ? 'bottom' : 'middle')} col-${color}`;
+      box.dataset.size = a.tsize || 'M';
+      const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = text; tx.dataset.text = text;
+      box.appendChild(tx); cv.appendChild(box);
+    }
+    (a.masks || []).forEach((m, k) => cv.appendChild(makeMask(m, k)));
+    if (!(a.masks || []).length) cv.classList.add('nomask');
+    cell.appendChild(cv);
+    return cv;
+  }
+  function makeMask(m, k) {
+    const d = document.createElement('div'); d.className = 'mask'; d.dataset.k = k;
+    d.innerHTML = '<span>?</span>';
+    placeMask(d, m); return d;
+  }
+  function placeMask(d, m) {
+    Object.assign(d.style, { left: m.x * 100 + '%', top: m.y * 100 + '%', width: m.w * 100 + '%', height: m.h * 100 + '%' });
+  }
+  /* マス内の文字を枠に収まる最大サイズに */
+  function fitCell(cell, boardW) {
+    const box = cell.querySelector('.ctext'); if (!box) return;
+    const tx = box.querySelector('.tx');
+    const img = !!cell.querySelector('.cv.has-img');
+    const k = { L: img ? 0.034 : 0.056, M: img ? 0.028 : 0.046, S: img ? 0.022 : 0.034 }[box.dataset.size] || 0.028;
+    const max = Math.max(10, Math.round(boardW * k));
+    const bx = { w: box.clientWidth, h: box.clientHeight };
+    // 改行は入力どおり。1行の文字は、小さくなりすぎる時だけ自動で折り返す
+    tx.style.whiteSpace = 'pre'; fitText(tx, max, 8, bx);
+    const a1 = parseFloat(tx.style.fontSize);
+    if (tx.dataset.text.includes('\n') || a1 >= max * 0.55) return;
+    tx.style.whiteSpace = 'pre-wrap'; fitText(tx, max, 8, bx);
+    const a2 = parseFloat(tx.style.fontSize);
+    if (a2 < a1 * 1.3) { tx.style.whiteSpace = 'pre'; tx.style.fontSize = a1 + 'px'; }
+  }
+  window.Board = { createBoard, fitText, renderCell, makeMask, placeMask, fitCell, hasContent, W, H };
 })();
