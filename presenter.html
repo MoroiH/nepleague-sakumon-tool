@@ -6,9 +6,12 @@
 <title>発表者ツール | ネプリーグ_作問ツール</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css">
-<link rel="preload" as="image" href="img/title.png">
-<link rel="preload" as="image" href="img/rule1.png">
-<link rel="preload" as="image" href="img/rule2.png">
+<link rel="preload" as="image" href="img/slides/01.png">
+<link rel="preload" as="image" href="img/slides/02.png">
+<link rel="preload" as="image" href="img/slides/03.png">
+<link rel="preload" as="image" href="img/slides/04.png">
+<link rel="preload" as="image" href="img/slides/05.png">
+<link rel="preload" as="image" href="img/slides/06.png">
 <link rel="preload" as="image" href="img/board.png">
 </head>
 <body class="present">
@@ -51,10 +54,14 @@
 <script src="js/sound.js"></script>
 <script src="js/board.js"></script>
 <script>
+/* 冒頭のスライド（image1〜6 の順）。この後に作問した問題が続きます */
 const FIXED = [
-  { type: 'img', src: 'img/title.png' },
-  { type: 'img', src: 'img/rule1.png' },
-  { type: 'img', src: 'img/rule2.png' },
+  { type: 'img', src: 'img/slides/01.png', label: 'タイトル' },
+  { type: 'img', src: 'img/slides/02.png', label: 'ルール説明1' },
+  { type: 'img', src: 'img/slides/03.png', label: 'ルール説明2' },
+  { type: 'img', src: 'img/slides/04.png', label: '例題' },
+  { type: 'img', src: 'img/slides/05.png', label: '例題（問題）' },
+  { type: 'img', src: 'img/slides/06.png', label: '例題（答え）' },
 ];
 const $ = (id) => document.getElementById(id);
 let qs = [], idx = 0, started = false, view = null;
@@ -221,7 +228,7 @@ function go(n) {
 let hudT;
 function updateHud() {
   const list = slides(), s = list[idx];
-  const label = s.type === 'q' ? `第${idx - FIXED.length + 1}問` : ['タイトル', 'ルール説明1', 'ルール説明2'][idx];
+  const label = s.type === 'q' ? `第${idx - FIXED.length + 1}問` : s.label;
   $('hud').innerHTML = `${idx + 1} / ${list.length}　${label}　<kbd>H</kbd> 操作一覧`;
   pokeHud();
 }
@@ -274,7 +281,7 @@ document.addEventListener('click', (e) => { if (started && !e.target.closest('.o
   Sound.loadAll();
   const m = /q=(\d+)/.exec(location.hash);
   if (m) idx = FIXED.length + (+m[1] - 1);
-  $('startInfo').textContent = `スライド：タイトル → ルール説明×2 → 問題 ${qs.length} 問` + (m ? `（第${m[1]}問から開始）` : '');
+  $('startInfo').textContent = `スライド：タイトル → ルール説明×2 → 例題 → 問題 ${qs.length} 問` + (m ? `（第${m[1]}問から開始）` : '');
 })();
 </script>
 </body>
