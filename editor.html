@@ -27,6 +27,8 @@
     <div class="edit-wrap">
       <div class="toolbar">
         <h2 id="qno">第1問</h2>
+        <label>ジャンル <input type="text" id="genre" list="genreList" placeholder="例：社会" maxlength="20"></label>
+        <datalist id="genreList"></datalist>
         <label>制限時間 <input type="number" id="timeLimit" min="5" max="600" step="5"> 秒</label>
         <a class="btn" id="previewBtn" href="presenter.html" target="_blank">▶ この問題を発表者ツールで確認</a>
         <span class="saved" id="saved"></span>
@@ -44,6 +46,7 @@
       </div>
       <div class="help">
         💡 金色のバーにお題、①〜⑩のマスに答えを入力します。各マスへ画像をドラッグ＆ドロップ（または「🖼画像」）すると答えに画像を付けられます。<br>
+        ジャンルを入れると、発表者ツールのジャンル選択画面にそのジャンルのボタンが表示されます（未入力は「その他」）。<br>
         発表時は <kbd>F1</kbd>〜<kbd>F10</kbd>（または数字キー <kbd>1</kbd>〜<kbd>0</kbd>）で対応する答えが正解音とともにオープンします。入力内容は自動保存されます。
       </div>
     </div>
@@ -94,6 +97,7 @@ function renderEditor() {
   $('qno').textContent = `第${cur + 1}問`;
   qInput.value = q.text || '';
   $('timeLimit').value = q.timeLimit || 60;
+  $('genre').value = q.genre || '';
   for (let i = 0; i < 10; i++) renderCell(i);
   $('qimgPv').innerHTML = q.image ? `<img src="${q.image}">` : '画像なし';
   $('previewBtn').href = `presenter.html#q=${cur + 1}`;
@@ -104,20 +108,28 @@ function renderList() {
     const li = document.createElement('li');
     if (i === cur) li.className = 'active';
     const filled = q.answers.filter((a) => (a.text || '').trim() || a.image).length;
-    li.innerHTML = `<div class="n">第${i + 1}問</div><div class="t"></div><div class="c">答え ${filled}/10</div>`;
+    li.innerHTML = `<div class="n">第${i + 1}問<span class="g"></span></div><div class="t"></div><div class="c">答え ${filled}/10</div>`;
+    li.querySelector('.g').textContent = (q.genre || '').trim() || 'その他';
     li.querySelector('.t').textContent = q.text || '（お題未入力）';
     li.onclick = () => { cur = i; renderAll(); };
     ul.appendChild(li);
   });
 }
-function renderAll() { renderList(); renderEditor(); }
+function renderGenres() {
+  const set = [...new Set(qs.map((q) => (q.genre || '').trim()).filter(Boolean))];
+  $('genreList').innerHTML = '';
+  set.forEach((g) => { const o = document.createElement('option'); o.value = g; $('genreList').appendChild(o); });
+}
+function renderAll() { renderList(); renderEditor(); renderGenres(); }
 function changed() {
   $('saved').textContent = '保存中…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => { await Store.saveQuestions(qs); $('saved').textContent = '✓ 保存しました'; renderList(); }, 300);
 }
+$('genre').oninput = () => { qs[cur].genre = $('genre').value; changed(); };
+$('genre').onchange = renderGenres;
 $('timeLimit').oninput = () => { qs[cur].timeLimit = Math.max(5, +$('timeLimit').value || 60); changed(); };
-$('addBtn').onclick = () => { qs.push(Store.newQuestion()); cur = qs.length - 1; renderAll(); changed(); qInput.focus(); };
+$('addBtn').onclick = () => { const nq = Store.newQuestion(); nq.genre = qs[cur] ? qs[cur].genre || '' : ''; qs.push(nq); cur = qs.length - 1; renderAll(); changed(); qInput.focus(); };
 $('dupBtn').onclick = () => { const c = JSON.parse(JSON.stringify(qs[cur])); c.id = Store.uid(); qs.splice(cur + 1, 0, c); cur++; renderAll(); changed(); };
 $('delBtn').onclick = () => {
   if (!confirm(`第${cur + 1}問を削除しますか？`)) return;

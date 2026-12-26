@@ -29,11 +29,12 @@
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function newQuestion() {
-    return { id: uid(), text: '', image: null, timeLimit: 60,
+    return { id: uid(), genre: '', text: '', image: null, timeLimit: 60,
       answers: Array.from({ length: 10 }, () => ({ text: '', image: null })) };
   }
   function sample() {
     const q = newQuestion();
+    q.genre = '社会';
     q.text = '面積が大きい都道府県 ベスト10';
     ['北海道', '岩手県', '福島県', '長野県', '新潟県', '秋田県', '岐阜県', '青森県', '山形県', '鹿児島県']
       .forEach((t, i) => (q.answers[i].text = t));

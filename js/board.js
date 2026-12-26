@@ -1,9 +1,9 @@
-/* ボード（image4 テンプレート）上の座標。元画像 980x547 px から算出 */
+/* ボード（空のボード画像 img/board.png 1920x1080）上の座標。元画像のピクセル位置から算出 */
 (function () {
-  const W = 980, H = 547;
-  const COLS = [0, 194.5, 393.5, 592.5, 791.5, 980];
-  const ROWS = [20.5, 235.5, 451.5];
-  const BAR = { x1: 58, x2: 922, y1: 466, y2: 507 };
+  const W = 1920, H = 1080;
+  const COLS = [0, 382.5, 768.5, 1154.5, 1540, 1920];
+  const ROWS = [51.5, 470, 889.5];
+  const BAR = { x1: 110, x2: 1810, y1: 924, y2: 992 };
   const pct = (v, t) => (v / t) * 100 + '%';
   function cellRect(i) {
     const c = i % 5, r = Math.floor(i / 5);

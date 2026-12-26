@@ -34,8 +34,10 @@
   <div class="box">
     <h2>⌨️ 操作一覧</h2>
     <div class="keys">
-      <span><kbd>→</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>PageDown</kbd></span><span>次のスライド</span>
-      <span><kbd>←</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></span><span>前のスライド</span>
+      <span><kbd>→</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>PageDown</kbd></span><span>次へ（問題の2枚目からはジャンル選択へ戻る）</span>
+      <span><kbd>←</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></span><span>前へ（問題選択 → ジャンル選択 へ戻る）</span>
+      <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ</span>
+      <span><kbd>G</kbd> ／ <kbd>End</kbd></span><span>ジャンル選択画面へ移動</span>
       <span><kbd>F1</kbd>〜<kbd>F10</kbd> ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>答え①〜⑩を正解音とともにオープン</span>
       <span><kbd>Shift</kbd>＋<kbd>F1</kbd>〜<kbd>F10</kbd></span><span>その答えを隠す（押し間違いの取り消し）</span>
       <span><kbd>X</kbd></span><span>不正解音（ブブー）</span>
@@ -43,7 +45,7 @@
       <span><kbd>A</kbd></span><span>残りの答えをすべて赤字で表示</span>
       <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
       <span><kbd>P</kbd></span><span>お題の画像を表示／非表示</span>
-      <span><kbd>Home</kbd> ／ <kbd>End</kbd></span><span>最初／最後のスライド</span>
+      <span><kbd>Home</kbd></span><span>最初のスライド</span>
       <span><kbd>H</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
     </div>
     <p class="note" style="margin-top:14px">ノートPCで F キーが効かないときは <kbd>Fn</kbd> を押しながら、または数字キーを使ってください。</p>
@@ -63,24 +65,94 @@ const FIXED = [
   { type: 'img', src: 'img/slides/05.png', label: '例題（問題）' },
   { type: 'img', src: 'img/slides/06.png', label: '例題（答え）' },
 ];
+const BLANK = 'img/board.png';   // 各問題の1枚目（空のボード）
 const $ = (id) => document.getElementById(id);
-let qs = [], idx = 0, started = false, view = null;
+let qs = [], started = false, view = null;
+/* 表示中の画面
+   deck   : 冒頭スライド (i = 0〜5)
+   genres : ジャンル選択
+   list   : 問題選択 (genre)
+   intro  : 問題の1枚目＝空のボード (qi)
+   board  : 問題の2枚目＝作成した問題 (qi) */
+let pos = { mode: 'deck', i: 0 };
+const played = new Set();  // 出題済みの問題 id
 const state = {};   // question id -> { shown:Set, rest:Set }
 const timer = { qid: null, remain: 0, running: false, iv: null, end: 0 };
 
-const slides = () => FIXED.concat(qs.map((q) => ({ type: 'q', q })));
 const st = (q) => (state[q.id] ||= { shown: new Set(), rest: new Set() });
 const hasAns = (a) => !!((a.text || '').trim() || a.image);
+const genreOf = (q) => (q.genre || '').trim() || 'その他';
+function genres() {
+  const m = new Map();
+  qs.forEach((q, i) => { const g = genreOf(q); if (!m.has(g)) m.set(g, []); m.get(g).push(i); });
+  return [...m].map(([name, idx]) => ({ name, idx }));
+}
+const colsFor = (n) => (n <= 3 ? Math.max(n, 1) : n === 4 ? 2 : n <= 6 ? 3 : n <= 12 ? 4 : 5);
 
 function render() {
-  const list = slides();
-  idx = Math.max(0, Math.min(idx, list.length - 1));
-  const s = list[idx], stage = $('stage');
+  const stage = $('stage');
+  if (pos.mode !== 'board') stopTimer();
   stage.innerHTML = ''; view = null;
-  if (s.type === 'img') {
-    const img = document.createElement('img'); img.className = 'slide-img'; img.src = s.src; stage.appendChild(img);
-  } else buildQuestion(s.q, stage);
+  if ((pos.mode === 'intro' || pos.mode === 'board') && !qs[pos.qi]) pos = { mode: 'genres' };
+  if (pos.mode === 'list' && !genres().some((g) => g.name === pos.genre)) pos = { mode: 'genres' };
+  switch (pos.mode) {
+    case 'deck': slideImg(stage, FIXED[pos.i].src); break;
+    case 'genres': buildGenreMenu(stage); break;
+    case 'list': buildQuestionMenu(stage, pos.genre); break;
+    case 'intro': slideImg(stage, BLANK); break;
+    case 'board': played.add(qs[pos.qi].id); buildQuestion(qs[pos.qi], stage); break;
+  }
   updateHud();
+}
+function slideImg(stage, src) {
+  const img = document.createElement('img'); img.className = 'slide-img'; img.src = src; stage.appendChild(img);
+}
+function makeScreen(title, sub) {
+  const sc = document.createElement('div'); sc.className = 'screen';
+  sc.innerHTML = '<div class="bg"></div><div class="screen-title"><span></span></div><div class="screen-sub"></div><div class="pick-grid"></div>';
+  sc.querySelector('.screen-title span').textContent = title;
+  sc.querySelector('.screen-sub').textContent = sub || '';
+  return sc;
+}
+function pickButton(n, cls, title, sub, done, onClick, delay) {
+  const b = document.createElement('button');
+  b.className = 'pick ' + cls + (done ? ' done' : '');
+  b.innerHTML = `<span class="num">${n}</span><b></b><small></small>${done ? '<span class="stamp">出題済</span>' : ''}`;
+  b.querySelector('b').textContent = title;
+  b.querySelector('small').textContent = sub;
+  b.style.animationDelay = delay + 's';
+  b.onclick = (e) => { e.stopPropagation(); onClick(); };
+  return b;
+}
+function buildGenreMenu(stage) {
+  const gs = genres();
+  const sc = makeScreen('ジャンル選択', gs.length ? 'ジャンルを選んでください' : '');
+  const grid = sc.querySelector('.pick-grid');
+  grid.style.gridTemplateColumns = `repeat(${colsFor(gs.length)},1fr)`;
+  gs.forEach((g, k) => {
+    const doneN = g.idx.filter((i) => played.has(qs[i].id)).length;
+    grid.appendChild(pickButton(k + 1, 'g', g.name, `${g.idx.length}問` + (doneN ? `（出題済 ${doneN}）` : ''),
+      doneN === g.idx.length, () => goto({ mode: 'list', genre: g.name }), k * 0.06));
+  });
+  if (!gs.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = '問題がありません。作問ページで問題を作成してください。'; sc.appendChild(e); }
+  stage.appendChild(sc);
+  view = { menu: gs.map((g) => () => goto({ mode: 'list', genre: g.name })) };
+}
+function buildQuestionMenu(stage, genre) {
+  const g = genres().find((x) => x.name === genre);
+  const sc = makeScreen(genre, '問題を選んでください');
+  const grid = sc.querySelector('.pick-grid');
+  grid.style.gridTemplateColumns = `repeat(${colsFor(g.idx.length)},1fr)`;
+  g.idx.forEach((qi, k) => {
+    const q = qs[qi];
+    grid.appendChild(pickButton(k + 1, 'q', `問題${k + 1}`, q.text || '（お題未入力）', played.has(q.id),
+      () => goto({ mode: 'intro', qi }), k * 0.06));
+  });
+  const back = document.createElement('button'); back.className = 'btn back'; back.textContent = '← ジャンル選択へ戻る';
+  back.onclick = (e) => { e.stopPropagation(); goto({ mode: 'genres' }); };
+  sc.appendChild(back);
+  stage.appendChild(sc);
+  view = { menu: g.idx.map((qi) => () => goto({ mode: 'intro', qi })) };
 }
 
 function buildQuestion(q, stage) {
@@ -120,7 +192,7 @@ function fitAnswer(t, max) {
   if (b < a * 1.3) { t.style.whiteSpace = 'nowrap'; t.style.fontSize = a + 'px'; }
 }
 function fitAll() {
-  if (!view) return;
+  if (!view || !view.q) return;
   const w = view.b.el.clientWidth;
   view.ans.forEach((d) => {
     const t = d.querySelector('.txt');
@@ -132,7 +204,7 @@ function fitAll() {
 
 /* ---- answers ---- */
 function revealAnswer(i) {
-  if (!view) return;
+  if (!view || !view.q) return;
   const a = view.q.answers[i], s = st(view.q);
   if (!a || !hasAns(a) || s.shown.has(i)) return;
   s.rest.delete(i); s.shown.add(i);
@@ -149,13 +221,13 @@ function revealAnswer(i) {
   }
 }
 function hideAnswer(i) {
-  if (!view) return;
+  if (!view || !view.q) return;
   const s = st(view.q); s.shown.delete(i); s.rest.delete(i);
   view.ans[i].classList.remove('show', 'rest');
   view.perfect.classList.remove('show');
 }
 function revealRest() {
-  if (!view) return;
+  if (!view || !view.q) return;
   const s = st(view.q), v = view;
   stopTimer();
   let k = 0;
@@ -166,7 +238,7 @@ function revealRest() {
   });
 }
 function clearAll() {
-  if (!view) return;
+  if (!view || !view.q) return;
   state[view.q.id] = { shown: new Set(), rest: new Set() };
   view.ans.forEach((d) => d.classList.remove('show', 'rest'));
   view.perfect.classList.remove('show'); view.timeup.classList.remove('show');
@@ -174,7 +246,7 @@ function clearAll() {
 }
 function wrong() {
   Sound.play('wrong');
-  if (!view) return;
+  if (!view || !view.q) return;
   const w = view.wrong; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show');
   clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove('show'), 750);
 }
@@ -188,7 +260,7 @@ function stopTimer() {
   timer.running = false; clearInterval(timer.iv); drawTimer();
 }
 function toggleTimer() {
-  if (!view) return;
+  if (!view || !view.q) return;
   if (timer.running) return stopTimer();
   if (timer.remain <= 0) resetTimer(view.q);
   view.timeup.classList.remove('show');
@@ -210,7 +282,7 @@ function toggleTimer() {
   drawTimer();
 }
 function drawTimer() {
-  if (!view) return;
+  if (!view || !view.tEl) return;
   const e = view.tEl;
   e.classList.toggle('on', !!timer.shown);
   e.classList.toggle('warn', timer.shown && timer.remain <= 5);
@@ -218,18 +290,41 @@ function drawTimer() {
 }
 
 /* ---- navigation / hud ---- */
-function go(n) {
-  const list = slides();
-  const ni = Math.max(0, Math.min(n, list.length - 1));
-  if (ni === idx && view) return;
-  idx = ni;
-  Store.getQuestions().then((l) => { qs = l; render(); });
+async function goto(p) {
+  pos = p;
+  qs = await Store.getQuestions();
+  render();
+}
+function next() {
+  switch (pos.mode) {
+    case 'deck': return goto(pos.i < FIXED.length - 1 ? { mode: 'deck', i: pos.i + 1 } : { mode: 'genres' });
+    case 'intro': return goto({ mode: 'board', qi: pos.qi });
+    case 'board': return goto({ mode: 'genres' });
+  }
+}
+function prev() {
+  switch (pos.mode) {
+    case 'deck': if (pos.i > 0) goto({ mode: 'deck', i: pos.i - 1 }); return;
+    case 'genres': return goto({ mode: 'deck', i: FIXED.length - 1 });
+    case 'list': return goto({ mode: 'genres' });
+    case 'intro': return goto({ mode: 'list', genre: genreOf(qs[pos.qi]) });
+    case 'board': return goto({ mode: 'intro', qi: pos.qi });
+  }
+}
+function qLabel(qi) {
+  const g = genres().find((x) => x.name === genreOf(qs[qi]));
+  return `${g.name}　問題${g.idx.indexOf(qi) + 1}`;
 }
 let hudT;
 function updateHud() {
-  const list = slides(), s = list[idx];
-  const label = s.type === 'q' ? `第${idx - FIXED.length + 1}問` : s.label;
-  $('hud').innerHTML = `${idx + 1} / ${list.length}　${label}　<kbd>H</kbd> 操作一覧`;
+  const label = {
+    deck: () => `${pos.i + 1} / ${FIXED.length}　${FIXED[pos.i].label}`,
+    genres: () => 'ジャンル選択',
+    list: () => `ジャンル：${pos.genre}`,
+    intro: () => `${qLabel(pos.qi)}（1枚目）`,
+    board: () => `${qLabel(pos.qi)}（2枚目）`,
+  }[pos.mode]();
+  $('hud').innerHTML = `${label}　<kbd>H</kbd> 操作一覧`;
   pokeHud();
 }
 function pokeHud() {
@@ -259,30 +354,43 @@ document.addEventListener('keydown', (e) => {
   const help = $('helpOv');
   if (e.key === 'h' || e.key === 'H' || e.key === '?') { help.classList.toggle('hidden-el'); return; }
   if (e.key === 'Escape') { help.classList.add('hidden-el'); return; }
-  let n = fm ? +fm[1] - 1 : (e.code in DIGIT ? DIGIT[e.code] : -1);
-  if (n >= 0) { e.preventDefault(); e.shiftKey ? hideAnswer(n) : revealAnswer(n); return; }
+  const n = fm ? +fm[1] - 1 : (e.code in DIGIT ? DIGIT[e.code] : -1);
+  if (n >= 0) {
+    e.preventDefault();
+    if (pos.mode === 'board') { e.shiftKey ? hideAnswer(n) : revealAnswer(n); }
+    else if (view && view.menu && view.menu[n]) view.menu[n]();   // 選択画面：番号で選ぶ
+    return;
+  }
   switch (e.key) {
-    case 'ArrowRight': case 'PageDown': case ' ': case 'Enter': e.preventDefault(); go(idx + 1); break;
-    case 'ArrowLeft': case 'PageUp': case 'Backspace': e.preventDefault(); go(idx - 1); break;
-    case 'Home': go(0); break;
-    case 'End': go(slides().length - 1); break;
+    case 'ArrowRight': case 'PageDown': case ' ': case 'Enter':
+      if (e.target.closest && e.target.closest('button') && e.key !== 'ArrowRight' && e.key !== 'PageDown') return; // ボタン上の Enter はボタン操作
+      e.preventDefault(); next(); break;
+    case 'ArrowLeft': case 'PageUp': case 'Backspace': e.preventDefault(); prev(); break;
+    case 'Home': goto({ mode: 'deck', i: 0 }); break;
+    case 'End': case 'g': case 'G': goto({ mode: 'genres' }); break;
     case 'x': case 'X': wrong(); break;
     case 't': case 'T': toggleTimer(); break;
-    case 'r': case 'R': if (view) { resetTimer(view.q); view.timeup.classList.remove('show'); } break;
+    case 'r': case 'R': if (view && view.q) { resetTimer(view.q); view.timeup.classList.remove('show'); } break;
     case 'a': case 'A': revealRest(); break;
     case 'c': case 'C': clearAll(); break;
-    case 'p': case 'P': if (view && view.q.image) view.qimg.classList.toggle('show'); break;
+    case 'p': case 'P': if (view && view.q && view.q.image) view.qimg.classList.toggle('show'); break;
   }
 });
-document.addEventListener('click', (e) => { if (started && !e.target.closest('.overlay,.hud')) go(idx + 1); });
+/* クリックで進むのは冒頭スライドと問題の1枚目のみ（ボード上の誤クリックで進まないように） */
+document.addEventListener('click', (e) => {
+  if (!started || e.target.closest('.overlay,.hud,button')) return;
+  if (pos.mode === 'deck' || pos.mode === 'intro') next();
+});
 
 (async () => {
   qs = await Store.getQuestions();
   Sound.loadAll();
   const m = /q=(\d+)/.exec(location.hash);
-  if (m) idx = FIXED.length + (+m[1] - 1);
-  $('startInfo').textContent = `スライド：タイトル → ルール説明×2 → 例題 → 問題 ${qs.length} 問` + (m ? `（第${m[1]}問から開始）` : '');
+  if (m && qs[+m[1] - 1]) pos = { mode: 'intro', qi: +m[1] - 1 };
+  $('startInfo').textContent = `スライド：タイトル → ルール説明 → 例題 → ジャンル選択（${genres().length} ジャンル／${qs.length} 問）`
+    + (m && qs[+m[1] - 1] ? `　※第${m[1]}問のプレビューから開始` : '');
 })();
 </script>
+
 </body>
 </html>
