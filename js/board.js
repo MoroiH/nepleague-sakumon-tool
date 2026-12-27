@@ -80,16 +80,20 @@
     const box = cell.querySelector('.ctext'); if (!box) return;
     const tx = box.querySelector('.tx');
     const img = !!cell.querySelector('.cv.has-img');
-    const k = { L: img ? 0.034 : 0.056, M: img ? 0.028 : 0.046, S: img ? 0.022 : 0.034 }[box.dataset.size] || 0.028;
-    const max = Math.max(10, Math.round(boardW * k));
+    // まず「大」の上限でマスに収まる最大サイズを求め、そこから 大100%・中80%・小62% に縮める
+    //（長い文字でも大・中・小の差が必ず出るように）
+    const max = Math.max(10, Math.round(boardW * (img ? 0.04 : 0.058)));
+    const scale = { L: 1, M: 0.8, S: 0.62 }[box.dataset.size] || 0.8;
     const bx = { w: box.clientWidth, h: box.clientHeight };
     // 改行は入力どおり。1行の文字は、小さくなりすぎる時だけ自動で折り返す
     tx.style.whiteSpace = 'pre'; fitText(tx, max, 8, bx);
-    const a1 = parseFloat(tx.style.fontSize);
-    if (tx.dataset.text.includes('\n') || a1 >= max * 0.55) return;
-    tx.style.whiteSpace = 'pre-wrap'; fitText(tx, max, 8, bx);
-    const a2 = parseFloat(tx.style.fontSize);
-    if (a2 < a1 * 1.3) { tx.style.whiteSpace = 'pre'; tx.style.fontSize = a1 + 'px'; }
+    let size = parseFloat(tx.style.fontSize);
+    if (!tx.dataset.text.includes('\n') && size < max * 0.55) {
+      tx.style.whiteSpace = 'pre-wrap'; fitText(tx, max, 8, bx);
+      const wrapped = parseFloat(tx.style.fontSize);
+      if (wrapped < size * 1.3) tx.style.whiteSpace = 'pre'; else size = wrapped;
+    }
+    tx.style.fontSize = Math.max(8, Math.floor(size * scale)) + 'px';
   }
   window.Board = { createBoard, fitText, renderCell, makeMask, placeMask, fitCell, hasContent, W, H };
 })();
