@@ -138,6 +138,8 @@ body.present::before,body.present::after{display:none}
 /* ===== 答えマス（画像・文字・？ブロック） ===== */
 .cv{position:absolute;inset:.12cqw;overflow:hidden}
 .cv .cimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
+.cv.fit-contain .cimg{object-fit:contain}
+.cv .cimg-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.2);filter:blur(.9cqw) brightness(.95) saturate(1.1);user-select:none;-webkit-user-drag:none;pointer-events:none}
 .cv .badge{position:absolute;z-index:2;left:.22cqw;top:.3cqw;width:3.45cqw;height:3.45cqw;border-radius:50%;background:#fff;border:.2cqw solid #111;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:900 2.3cqw/1 Arial,"Helvetica Neue",sans-serif;color:#111}
 .cv .badge.two{font-size:1.8cqw;letter-spacing:-.12cqw}
 .ctext{position:absolute;z-index:1;left:1.5%;right:1.5%;display:flex;justify-content:center;pointer-events:none}
@@ -193,7 +195,9 @@ body.present::before,body.present::after{display:none}
 .cp-body{display:grid;grid-template-columns:210px 1.1fr 1fr;gap:18px}
 .cp-col h4{margin:0 0 6px;font-size:13px;color:var(--sub)}
 .cp-thumb{width:100%;height:118px;border:1px dashed #a9aeb8;border-radius:6px;background:#f1f3f6;display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--sub);font-size:12px;margin-bottom:6px}
-.cp-thumb img{width:100%;height:100%;object-fit:cover}
+.cp-thumb img{width:100%;height:100%;object-fit:contain}
+.cp-col .seg-row[data-key="fit"]{margin:0 0 6px}
+.cp-col .seg-row[data-key="fit"].off{opacity:.45;pointer-events:none}
 #cpText{width:100%;resize:vertical;min-height:62px;padding:6px 8px;border-radius:6px;border:1px solid #b9bec8;font-weight:700;font-size:15px}
 .seg-row{display:flex;align-items:center;gap:5px;margin-top:7px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
 .seg-row>span{width:3.4em}

@@ -49,6 +49,7 @@
           <div class="cp-col">
             <h4>① 解答の画像</h4>
             <div class="cp-thumb" id="cpThumb">画像なし</div>
+            <div class="seg-row" data-key="fit" title="マスでの画像の見せ方"><span>表示</span><button class="seg" data-v="contain" title="画像全体をマスに収める（見切れない）">全体</button><button class="seg" data-v="cover" title="マスいっぱいに拡大（はみ出た部分は切れる）">マスいっぱい</button></div>
             <button class="btn small primary" id="cpPaste" title="コピーした画像を貼り付け（Ctrl+V でも可）">📋 貼り付け</button>
             <button class="btn small" id="cpImgBtn">画像を選ぶ</button>
             <button class="btn small" id="cpImgDel">削除</button>
@@ -115,13 +116,15 @@ function renderCell(i) {
   cell.classList.toggle('sel', i === sel);
   Board.fitCell(cell, board.el.clientWidth);
 }
-const defaults = (a) => ({ tpos: a.tpos || (a.image ? 'bottom' : 'middle'), tsize: a.tsize || 'M', tcolor: a.tcolor || 'auto' });
+// fit 未設定 = 以前に作った画像（従来どおりマスいっぱい）。新しく入れた画像は setCellImage で 'contain'（全体）になる
+const defaults = (a) => ({ tpos: a.tpos || (a.image ? 'bottom' : 'middle'), tsize: a.tsize || 'M', tcolor: a.tcolor || 'auto', fit: a.fit === 'contain' ? 'contain' : 'cover' });
 function renderPanel() {
   const a = ans(sel), d = defaults(a);
   $('cpTitle').textContent = `答え${CIRC[sel]}の編集`;
   $('cpKeys').innerHTML = `発表時は <kbd>${(sel + 1) % 10}</kbd> キーで正解`;
   $('cpThumb').innerHTML = a.image ? `<img src="${a.image}" alt="">` : '画像なし';
   $('cpImgDel').disabled = !a.image;
+  document.querySelector('#cellPanel .seg-row[data-key="fit"]').classList.toggle('off', !a.image);
   if (document.activeElement !== $('cpText')) $('cpText').value = a.text || '';
   document.querySelectorAll('#cellPanel .seg-row').forEach((row) => {
     row.querySelectorAll('.seg').forEach((b) => b.classList.toggle('on', b.dataset.v === d[row.dataset.key]));
@@ -140,7 +143,9 @@ function select(i) {
 function updateCell(i) { renderCell(i); if (i === sel) renderPanel(); changed(); }
 async function setCellImage(i, f) {
   if (!f || !f.type.startsWith('image/')) return;
-  ans(i).image = await Store.fileToDataURL(f, 900);
+  const a = ans(i);
+  a.image = await Store.fileToDataURL(f, 900);
+  a.fit = 'contain';   // これから入れる画像は全体を表示（見切れない）
   select(i); updateCell(i);
 }
 
@@ -240,7 +245,7 @@ $('cpPrev').onclick = () => select(sel - 1);
 $('cpNext').onclick = () => select(sel + 1);
 $('cpImgBtn').onclick = () => cellFile.click();
 cellFile.onchange = () => { setCellImage(sel, cellFile.files[0]); cellFile.value = ''; };
-$('cpImgDel').onclick = () => { ans(sel).image = null; updateCell(sel); };
+$('cpImgDel').onclick = () => { const a = ans(sel); a.image = null; delete a.fit; updateCell(sel); };
 $('cpText').oninput = () => { ans(sel).text = $('cpText').value; renderCell(sel); changed(); };
 document.querySelectorAll('#cellPanel .seg-row').forEach((row) => {
   row.addEventListener('click', (e) => {

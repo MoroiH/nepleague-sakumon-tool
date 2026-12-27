@@ -41,7 +41,7 @@
   }
 
   /* ---- 答えマスの描画（作問・発表者ツール共通） ----
-     a = { text, image, masks:[{x,y,w,h}] (マス内の 0〜1 の割合), tpos:'top'|'middle'|'bottom', tsize:'L'|'M'|'S', tcolor:'auto'|'pink'|'black'|'white' } */
+     a = { text, image, fit:'contain'|'cover', masks:[{x,y,w,h}] (マス内の 0〜1 の割合), tpos:'top'|'middle'|'bottom', tsize:'L'|'M'|'S', tcolor:'auto'|'pink'|'black'|'white' } */
   const hasContent = (a) => !!(a && (((a.text || '').trim()) || a.image));
   function renderCell(cell, a, i) {
     a = a || {};
@@ -49,7 +49,10 @@
     const cv = document.createElement('div'); cv.className = 'cv';
     if (!hasContent(a)) cv.classList.add('empty');
     if (a.image) {
-      cv.classList.add('has-img');
+      // fit: 'contain' = 画像全体を表示（余白は同じ画像をぼかして埋める） / それ以外（未設定の既存データ含む）= マスいっぱいに拡大
+      const contain = a.fit === 'contain';
+      cv.classList.add('has-img', contain ? 'fit-contain' : 'fit-cover');
+      if (contain) { const bg = document.createElement('img'); bg.className = 'cimg-bg'; bg.src = a.image; bg.alt = ''; bg.draggable = false; cv.appendChild(bg); }
       const im = document.createElement('img'); im.className = 'cimg'; im.src = a.image; im.alt = ''; im.draggable = false; cv.appendChild(im);
       const bd = document.createElement('div'); bd.className = 'badge' + (i === 9 ? ' two' : ''); bd.textContent = i + 1; cv.appendChild(bd);
     }
