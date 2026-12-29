@@ -18,43 +18,138 @@
   </div>
 
   <div class="panel">
-    <h2>📦 データの保存・移動</h2>
-    <p class="note">問題はこのブラウザ内に自動保存されます。別のPCで使うときは書き出し→読み込みしてください（画像も含まれます）。</p>
+    <h2>☁ データの保存・移動（自動）</h2>
+    <p class="note" id="cloudInfo">読み込み中…</p>
+    <div class="keyrow" id="keyRow"></div>
     <div class="row">
-      <button class="btn" id="exportBtn">問題を書き出す（.json）</button>
-      <button class="btn" id="importBtn">問題を読み込む</button>
+      <button class="btn" id="exportBtn">バックアップを書き出す（.json）</button>
+      <button class="btn" id="importBtn">ファイルから読み込む</button>
       <input type="file" id="importFile" accept=".json,application/json" hidden>
       <span class="note" id="qcount"></span>
+    </div>
+    <div class="row hidden-el" id="oldRow">
+      <button class="btn small" id="oldExport">クラウド保存の前にこのPCにあった問題を書き出す</button>
+      <span class="note" id="oldInfo"></span>
     </div>
   </div>
 
   <div class="panel">
-    <h2>🔊 効果音</h2>
-    <p class="note">標準は内蔵の合成音です。お手持ちの音声ファイル（mp3 / wav など）に差し替えることもできます。</p>
+    <h2>🔊 効果音・BGM</h2>
+    <div class="row bgm-row">
+      <label><input type="checkbox" id="bgmOn"> 問題中に BGM を流す</label>
+      <label>BGM の音量 <input type="range" id="bgmVol" min="0" max="100" step="5"></label> <span class="note" id="bgmVolTxt"></span>
+    </div>
     <div id="sounds"></div>
+    <p class="credit">音源：Scratch「【Nep league】ファイブボンバー」（作者：prigon325）<a href="https://scratch.mit.edu/projects/720251423/" target="_blank" rel="noopener">https://scratch.mit.edu/projects/720251423/</a> の音声を、音質を保ったまま mp3（48kHz・320kbps）にして使っています。<br>
+      「ファイルを選ぶ」で差し替えた音は、このPCだけに保存されます。</p>
   </div>
 </div>
 <script src="js/store.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/sound.js"></script>
 <script>
-const LABELS = { correct: '正解（ピンポン）', wrong: '不正解（ブブー）', timeup: 'タイムアップ', perfect: 'パーフェクト' };
-async function refreshCount() {
+const $ = (id) => document.getElementById(id);
+const fmt = (t) => t ? new Date(t).toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+
+/* ---- データ（クラウド） ---- */
+async function refreshData() {
   const qs = await Store.getQuestions();
-  document.getElementById('qcount').textContent = `現在 ${qs.length} 問`;
+  const s = Cloud.state();
+  $('qcount').textContent = `現在 ${qs.length} 問`;
+  const info = $('cloudInfo'), row = $('keyRow');
+  row.innerHTML = '';
+  if (s.mode === 'local') {
+    info.textContent = '問題はこのブラウザ内に保存されます。別のPCで使うときは書き出し→読み込みしてください（画像も含まれます）。';
+  } else {
+    info.innerHTML = s.mode === 'cloud'
+      ? '<span class="cloud-status ok">☁ 問題はクラウド（Cloudflare）に自動で保存されます。</span>どのPCで開いても、だれが開いても、同じ問題が表示されます。手動の書き出し・読み込みは不要です'
+        + (s.updatedAt ? `（最終更新 ${fmt(s.updatedAt)}）` : '') + '。'
+      : '<span class="cloud-status warn">⚠ クラウドにつながりません。</span>このPCに保存された問題を表示しています。つながると自動で最新になります。';
+    if (s.key) {
+      row.innerHTML = '<span>🔑 このPCは<b>作問（編集）できます</b>（編集キー登録済み）</span><button class="btn small" id="keyDel">このPCの編集キーを削除</button>';
+      $('keyDel').onclick = () => { if (confirm('このPCから編集キーを削除しますか？（問題は消えません。作問は閲覧のみになります）')) { Cloud.clearKey(); refreshData(); } };
+    } else {
+      row.innerHTML = '<span>🔒 このPCは<b>閲覧のみ</b>です。作問するには編集キーを登録：</span><input type="password" id="keyIn" placeholder="編集キー" autocomplete="off"><button class="btn small primary" id="keyAdd">登録</button><span class="msg" id="keyMsg"></span>';
+      const add = async () => {
+        const ok = await Cloud.setKey($('keyIn').value);
+        if (ok) refreshData(); else $('keyMsg').textContent = ok === null ? '通信できませんでした' : '編集キーが違います';
+      };
+      $('keyAdd').onclick = add; $('keyIn').onkeydown = (e) => { if (e.key === 'Enter') add(); };
+    }
+  }
+  const old = await Store.get('preCloudBackup');
+  if (old && old.questions && old.questions.length) {
+    $('oldRow').classList.remove('hidden-el');
+    $('oldInfo').textContent = `（${old.questions.length} 問・${fmt(old.savedAt)} にこのPCに保管）`;
+  }
 }
+function download(questions, name) {
+  const blob = new Blob([JSON.stringify({ app: 'nepq-sakumon-tool', version: 1, questions })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `${name}_${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('exportBtn').onclick = async () => {
+  const b = $('exportBtn'); b.disabled = true; b.textContent = '書き出し中…（画像を集めています）';
+  try { download(await Cloud.portable(await Store.getQuestions()), '作問データ'); }
+  finally { b.disabled = false; b.textContent = 'バックアップを書き出す（.json）'; }
+};
+$('oldExport').onclick = async () => { const old = await Store.get('preCloudBackup'); if (old) download(old.questions, '作問データ_クラウド保存前'); };
+$('importBtn').onclick = () => {
+  const s = Cloud.state();
+  if (s.mode !== 'local' && !s.key) { alert('ファイルから読み込むには、先に編集キーを登録してください。'); return; }
+  $('importFile').click();
+};
+$('importFile').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const list = Array.isArray(data) ? data : data.questions;
+    if (!Array.isArray(list)) throw new Error('形式が違います');
+    const replace = confirm(`${list.length} 問を読み込みます。\n[OK] 今の問題と置き換える\n[キャンセル] 今の問題の後ろに追加する`);
+    const cur = replace ? [] : await Store.getQuestions();
+    list.forEach((q) => {
+      q.id = Store.uid(); q.updatedAt = Date.now();
+      q.answers = (q.answers || []).slice(0, 10);
+      while (q.answers.length < 10) q.answers.push({ text: '', image: null, masks: [] });
+    });
+    const next = cur.concat(list);
+    if (Cloud.state().mode === 'local') { await Store.saveQuestions(next); alert('読み込みました'); }
+    else {
+      $('qcount').textContent = '保存中…（画像をクラウドに送っています）';
+      const s = await Cloud.saveAll(next);
+      alert(s.pending ? '読み込みました（クラウドへの保存は、つながりしだい自動で行います）' : '読み込んで、クラウドに保存しました');
+    }
+    refreshData();
+  } catch (err) { alert('読み込みに失敗しました: ' + err.message); }
+  e.target.value = '';
+};
+
+/* ---- 効果音・BGM ---- */
+$('bgmOn').checked = Sound.bgmEnabled();
+$('bgmOn').onchange = () => Sound.bgmSetEnabled($('bgmOn').checked);
+const vol = () => { $('bgmVolTxt').textContent = $('bgmVol').value + '%'; };
+$('bgmVol').value = Math.round(Sound.bgmVolume() * 100); vol();
+$('bgmVol').oninput = () => { Sound.bgmSetVolume($('bgmVol').value / 100); vol(); };
 async function renderSounds() {
   const s = await Store.getSounds();
-  const box = document.getElementById('sounds'); box.innerHTML = '';
+  const box = $('sounds'); box.innerHTML = '';
   for (const k of Sound.names) {
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = `<span class="lbl">${LABELS[k]}</span>
+    const row = document.createElement('div'); row.className = 'row snd-row';
+    row.innerHTML = `<span class="lbl"></span>
       <button class="btn small" data-act="play">▶ 試聴</button>
       <button class="btn small" data-act="file">ファイルを選ぶ</button>
       <button class="btn small" data-act="reset" ${s[k] ? '' : 'disabled'}>標準に戻す</button>
-      <span class="note">${s[k] ? 'カスタム音' : '内蔵音'}</span>
+      <span class="note">${s[k] ? '差し替え中' : '標準'}</span>
       <input type="file" accept="audio/*" hidden>`;
-    const file = row.querySelector('input');
-    row.querySelector('[data-act=play]').onclick = () => Sound.play(k);
+    row.querySelector('.lbl').textContent = Sound.labels[k];
+    const file = row.querySelector('input'), playBtn = row.querySelector('[data-act=play]');
+    playBtn.onclick = () => {
+      Sound.unlock();
+      if (k !== 'bgm') { Sound.play(k); return; }
+      if (Sound.bgmPlaying()) { Sound.bgmStop(); playBtn.textContent = '▶ 試聴'; }
+      else { Sound.bgmStart({ force: true }); playBtn.textContent = '■ 停止'; }
+    };
     row.querySelector('[data-act=file]').onclick = () => file.click();
     row.querySelector('[data-act=reset]').onclick = async () => {
       const cur = await Store.getSounds(); delete cur[k]; await Store.saveSounds(cur);
@@ -64,34 +159,12 @@ async function renderSounds() {
       const f = file.files[0]; if (!f) return;
       const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
       const cur = await Store.getSounds(); cur[k] = url; await Store.saveSounds(cur);
-      await Sound.loadCustom(k, url); renderSounds(); Sound.play(k);
+      await Sound.loadCustom(k, url); renderSounds(); if (k !== 'bgm') Sound.play(k);
     };
     box.appendChild(row);
   }
 }
-document.getElementById('exportBtn').onclick = async () => {
-  const qs = await Store.getQuestions();
-  const blob = new Blob([JSON.stringify({ app: 'nepq-sakumon-tool', version: 1, questions: qs })], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `作問データ_${new Date().toISOString().slice(0, 10)}.json`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
-document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
-document.getElementById('importFile').onchange = async (e) => {
-  const f = e.target.files[0]; if (!f) return;
-  try {
-    const data = JSON.parse(await f.text());
-    const list = Array.isArray(data) ? data : data.questions;
-    if (!Array.isArray(list)) throw new Error('形式が違います');
-    const replace = confirm(`${list.length} 問を読み込みます。\n[OK] 今の問題と置き換える\n[キャンセル] 今の問題の後ろに追加する`);
-    const cur = replace ? [] : await Store.getQuestions();
-    list.forEach((q) => { q.id = Store.uid(); while (q.answers.length < 10) q.answers.push({ text: '', image: null }); });
-    await Store.saveQuestions(cur.concat(list));
-    alert('読み込みました'); refreshCount();
-  } catch (err) { alert('読み込みに失敗しました: ' + err.message); }
-  e.target.value = '';
-};
-Sound.loadAll(); renderSounds(); refreshCount();
+Sound.loadAll(); renderSounds(); refreshData();
 </script>
 </body>
 </html>

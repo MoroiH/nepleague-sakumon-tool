@@ -21,12 +21,13 @@
 <div class="overlay" id="startOv">
   <div class="box" style="text-align:center">
     <h2>🎬 発表者ツール</h2>
-    <p class="note" id="startInfo"></p>
+    <p class="note" id="startInfo">問題を読み込んでいます…</p>
+    <p class="note resume hidden-el" id="resumeInfo"></p>
     <p style="margin:22px 0 10px">
       <button class="btn primary" id="startFs" style="font-size:18px;padding:12px 26px">全画面で開始</button>
       <button class="btn" id="startWin">ウィンドウのまま開始</button>
     </p>
-    <p class="note"><kbd>H</kbd> キーでいつでも操作一覧を表示 ／ <a href="index.html" style="color:#9cc3ff">トップへ戻る</a></p>
+    <p class="note"><kbd>?</kbd> キーで操作一覧 ／ <kbd>H</kbd> キーでいつでもホーム画面へ ／ <a href="index.html">ホームへ戻る</a></p>
   </div>
 </div>
 
@@ -36,26 +37,29 @@
     <div class="keys">
       <span><kbd>→</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>PageDown</kbd></span><span>次へ（問題の2枚目からはジャンル選択へ戻る）</span>
       <span><kbd>←</kbd> <kbd>Backspace</kbd> <kbd>PageUp</kbd></span><span>前の画面に戻る（ブラウザの「戻る」・マウスの戻るボタン・画面右下の「◀ 戻る」でも可）</span>
-      <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ</span>
+      <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ（<kbd>↑</kbd><kbd>↓</kbd>・マウスホイールでスクロール）</span>
       <span><kbd>G</kbd> ／ <kbd>End</kbd></span><span>ジャンル選択画面へ移動</span>
       <span><kbd>1</kbd>〜<kbd>9</kbd> ／ <kbd>0</kbd></span><span>答え①〜⑨ ／ ⑩ の「？」がはがれて、正解音とともにオープン</span>
       <span><kbd>Shift</kbd>＋<kbd>1</kbd>〜<kbd>0</kbd></span><span>その答えを隠す（押し間違いの取り消し）</span>
       <span><kbd>X</kbd></span><span>不正解音（ブブー）</span>
-      <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>タイマー開始・一時停止 ／ リセット</span>
+      <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>タイマー開始・一時停止 ／ リセット（残り5秒でカウントダウン、0秒で爆発）</span>
       <span><kbd>A</kbd></span><span>残りの答えをすべて赤字で表示</span>
       <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
+      <span><kbd>B</kbd></span><span>BGM を止める ／ 流す</span>
+      <span><kbd>H</kbd></span><span>ホーム画面（トップページ）に戻る（出題済みの記録は残ります）</span>
       <span><kbd>Home</kbd></span><span>最初のスライド</span>
-      <span><kbd>H</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
+      <span><kbd>?</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
     </div>
-    <p class="note" style="margin-top:14px">ノートPCで F キーが効かないときは <kbd>Fn</kbd> を押しながら、または数字キーを使ってください。</p>
+    <p class="note" style="margin-top:14px">10個の答えがすべて開くと、画面下に「ジャンル選択へ戻る」ボタンが出ます。</p>
   </div>
 </div>
 
 <script src="js/store.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/board.js"></script>
 <script>
-/* 冒頭のスライド（image1〜6 の順）。この後に作問した問題が続きます */
+/* 冒頭のスライド（image1〜6 の順）。この後にジャンル選択 → 問題選択 → 作問した問題が続きます */
 const FIXED = [
   { type: 'img', src: 'img/slides/01.png', label: 'タイトル' },
   { type: 'img', src: 'img/slides/02.png', label: 'ルール説明1' },
@@ -66,7 +70,7 @@ const FIXED = [
 ];
 const BLANK = 'img/board.png';   // 各問題の1枚目（空のボード）
 const $ = (id) => document.getElementById(id);
-let qs = [], started = false, view = null;
+let qs = [], started = false, view = null, ready = false;
 /* 表示中の画面
    deck   : 冒頭スライド (i = 0〜5)
    genres : ジャンル選択
@@ -75,22 +79,60 @@ let qs = [], started = false, view = null;
    board  : 問題の2枚目＝作成した問題 (qi) */
 let pos = { mode: 'deck', i: 0 };
 const played = new Set();  // 出題済みの問題 id
-const state = {};   // question id -> { shown:Set, rest:Set }
+const state = {};          // question id -> { shown:Set, rest:Set, timeUp:boolean }
 const timer = { qid: null, remain: 0, running: false, iv: null, end: 0 };
 
-const st = (q) => (state[q.id] ||= { shown: new Set(), rest: new Set() });
-const hasAns = (a) => !!((a.text || '').trim() || a.image);
+const st = (q) => (state[q.id] ||= { shown: new Set(), rest: new Set(), timeUp: false });
+const used = (a) => !!a && (Board.hasContent(a) || (a.masks || []).length > 0);   // 出題に使うマス
 const genreOf = (q) => (q.genre || '').trim() || 'その他';
 function genres() {
   const m = new Map();
   qs.forEach((q, i) => { const g = genreOf(q); if (!m.has(g)) m.set(g, []); m.get(g).push(i); });
   return [...m].map(([name, idx]) => ({ name, idx }));
 }
-const colsFor = (n) => (n <= 3 ? Math.max(n, 1) : n === 4 ? 2 : n <= 6 ? 3 : n <= 12 ? 4 : 5);
+/* 10個（使っているマス）すべて開いたか */
+function isComplete(q) {
+  const s = st(q), cells = q.answers.map((a, i) => [a, i]).filter(([a]) => used(a));
+  return cells.length > 0 && cells.every(([, i]) => s.shown.has(i) || s.rest.has(i));
+}
 
+/* ---- 進行状況（出題済み・開いた答え）をこのタブに保存：H でホームに戻っても続きから ---- */
+const SS = 'nepq-present';
+function saveProgress() {
+  try {
+    const p = { ...pos };
+    if (p.qi != null && qs[p.qi]) p.qid = qs[p.qi].id;
+    sessionStorage.setItem(SS, JSON.stringify({
+      played: [...played],
+      state: Object.fromEntries(Object.entries(state).map(([id, s]) => [id, { shown: [...s.shown], rest: [...s.rest], timeUp: !!s.timeUp }])),
+      pos: p,
+    }));
+  } catch (e) { /* ignore */ }
+}
+function loadProgress() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(SS) || 'null');
+    if (!d) return null;
+    (d.played || []).forEach((id) => played.add(id));
+    for (const [id, s] of Object.entries(d.state || {})) state[id] = { shown: new Set(s.shown), rest: new Set(s.rest), timeUp: !!s.timeUp };
+    return d.pos || null;
+  } catch (e) { return null; }
+}
+function resolvePos(p) {
+  if (!p || !p.mode) return null;
+  if (p.qid) { const qi = qs.findIndex((q) => q.id === p.qid); if (qi < 0) return { mode: 'genres' }; return { mode: p.mode, qi }; }
+  if (p.mode === 'deck') return { mode: 'deck', i: Math.min(FIXED.length - 1, Math.max(0, p.i | 0)) };
+  return p;
+}
+function resetProgress() {
+  played.clear(); Object.keys(state).forEach((k) => delete state[k]);
+  try { sessionStorage.removeItem(SS); } catch (e) { /* ignore */ }
+}
+
+/* ---- 画面 ---- */
 function render() {
   const stage = $('stage');
-  if (pos.mode !== 'board') stopTimer();
+  if (pos.mode !== 'board') { stopTimer(); leaveBoard(); }
   stage.innerHTML = ''; view = null;
   if ((pos.mode === 'intro' || pos.mode === 'board') && !qs[pos.qi]) pos = { mode: 'genres' };
   if (pos.mode === 'list' && !genres().some((g) => g.name === pos.genre)) pos = { mode: 'genres' };
@@ -98,20 +140,38 @@ function render() {
     case 'deck': slideImg(stage, FIXED[pos.i].src); break;
     case 'genres': buildGenreMenu(stage); break;
     case 'list': buildQuestionMenu(stage, pos.genre); break;
-    case 'intro': slideImg(stage, BLANK); break;
-    case 'board': played.add(qs[pos.qi].id); buildQuestion(qs[pos.qi], stage); break;
+    case 'intro': slideImg(stage, BLANK); preloadImages(qs[pos.qi]); break;
+    case 'board': {
+      const q = qs[pos.qi];
+      if (bgmQ && bgmQ !== q.id) leaveBoard();
+      played.add(q.id); buildQuestion(q, stage); enterBoard(q); break;
+    }
   }
-  updateHud();
+  updateHud(); saveProgress();
 }
 function slideImg(stage, src) {
   const img = document.createElement('img'); img.className = 'slide-img'; img.src = src; stage.appendChild(img);
 }
 function makeScreen(title, sub) {
   const sc = document.createElement('div'); sc.className = 'screen';
-  sc.innerHTML = '<div class="bg"></div><div class="screen-title"><span></span></div><div class="screen-sub"></div><div class="pick-grid"></div>';
+  sc.innerHTML = '<div class="bg"></div><div class="screen-title"><span></span></div><div class="screen-sub"></div><div class="pick-grid"></div><div class="more-hint">▼ スクロールすると続きがあります</div>';
   sc.querySelector('.screen-title span').textContent = title;
   sc.querySelector('.screen-sub').textContent = sub || '';
   return sc;
+}
+/* 並べ方：数に合わせて列数とボタンの大きさを決める（多いときは縦にスクロール） */
+function layoutGrid(sc, grid, n) {
+  const cols = n <= 3 ? Math.max(n, 1) : n === 4 ? 2 : n <= 6 ? 3 : n <= 16 ? 4 : 5;
+  grid.style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
+  grid.classList.add(n <= 6 ? 'size-l' : n <= 12 ? 'size-m' : 'size-s');
+  const check = () => {
+    const more = grid.scrollHeight - grid.clientHeight - grid.scrollTop > 4;
+    sc.classList.toggle('can-scroll', grid.scrollHeight > grid.clientHeight + 4);
+    sc.classList.toggle('more-below', more);
+  };
+  grid.addEventListener('scroll', check);
+  requestAnimationFrame(check); setTimeout(check, 450);
+  sc._check = check;
 }
 function pickButton(n, cls, title, sub, done, onClick, delay) {
   const b = document.createElement('button');
@@ -119,39 +179,40 @@ function pickButton(n, cls, title, sub, done, onClick, delay) {
   b.innerHTML = `<span class="num">${n}</span><b></b><small></small>${done ? '<span class="stamp">出題済</span>' : ''}`;
   b.querySelector('b').textContent = title;
   b.querySelector('small').textContent = sub;
-  b.style.animationDelay = delay + 's';
+  b.style.animationDelay = Math.min(delay, 0.9) + 's';
   b.onclick = (e) => { e.stopPropagation(); onClick(); };
   return b;
 }
 function buildGenreMenu(stage) {
   const gs = genres();
   const sc = makeScreen('ジャンル選択', gs.length ? 'ジャンルを選んでください' : '');
+  sc.classList.add('genres');
   const grid = sc.querySelector('.pick-grid');
-  grid.style.gridTemplateColumns = `repeat(${colsFor(gs.length)},1fr)`;
   gs.forEach((g, k) => {
     const doneN = g.idx.filter((i) => played.has(qs[i].id)).length;
     grid.appendChild(pickButton(k + 1, 'g', g.name, `${g.idx.length}問` + (doneN ? `（出題済 ${doneN}）` : ''),
-      doneN === g.idx.length, () => goto({ mode: 'list', genre: g.name }), k * 0.06));
+      doneN === g.idx.length, () => goto({ mode: 'list', genre: g.name }), k * 0.04));
   });
-  if (!gs.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = '問題がありません。作問ページで問題を作成してください。'; sc.appendChild(e); }
+  if (!gs.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = ready ? '問題がありません。作問ページで問題を作成してください。' : '問題を読み込んでいます…'; sc.appendChild(e); }
   stage.appendChild(sc);
-  view = { menu: gs.map((g) => () => goto({ mode: 'list', genre: g.name })) };
+  layoutGrid(sc, grid, gs.length);
+  view = { menu: gs.map((g) => () => goto({ mode: 'list', genre: g.name })), grid };
 }
 function buildQuestionMenu(stage, genre) {
   const g = genres().find((x) => x.name === genre);
   const sc = makeScreen(genre, '問題を選んでください');
   const grid = sc.querySelector('.pick-grid');
-  grid.style.gridTemplateColumns = `repeat(${colsFor(g.idx.length)},1fr)`;
   g.idx.forEach((qi, k) => {
     const q = qs[qi];
     grid.appendChild(pickButton(k + 1, 'q', `問題${k + 1}`, q.text || '（お題未入力）', played.has(q.id),
-      () => goto({ mode: 'intro', qi }), k * 0.06));
+      () => goto({ mode: 'intro', qi }), k * 0.04));
   });
   const back = document.createElement('button'); back.className = 'btn back'; back.textContent = '← ジャンル選択へ戻る';
   back.onclick = (e) => { e.stopPropagation(); goto({ mode: 'genres' }); };
   sc.appendChild(back);
   stage.appendChild(sc);
-  view = { menu: g.idx.map((qi) => () => goto({ mode: 'intro', qi })) };
+  layoutGrid(sc, grid, g.idx.length);
+  view = { menu: g.idx.map((qi) => () => goto({ mode: 'intro', qi })), grid };
 }
 
 function buildQuestion(q, stage) {
@@ -165,14 +226,17 @@ function buildQuestion(q, stage) {
     return cv;
   });
   const qt = document.createElement('div'); qt.className = 'qtext'; qt.textContent = q.text || ''; b.bar.appendChild(qt);
-  const add = (cls, html) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html || ''; b.el.appendChild(e); return e; };
+  const add = (cls, html, tag) => { const e = document.createElement(tag || 'div'); e.className = cls; e.innerHTML = html || ''; b.el.appendChild(e); return e; };
   const tEl = add('timer');
   const perfect = add('perfect', '<span>PERFECT!!</span>');
   const timeup = add('timeup', '<span>TIME UP</span>');
   const wrong = add('wrongmark', '<span>×</span>');
+  const finish = add('finish-btn', 'ジャンル選択へ戻る <kbd>Enter</kbd>', 'button');
+  finish.onclick = (e) => { e.stopPropagation(); goto({ mode: 'genres' }); };
   stage.appendChild(b.el);
-  view = { q, b, cvs, qt, tEl, perfect, timeup, wrong };
+  view = { q, b, cvs, qt, tEl, perfect, timeup, wrong, finish };
   if (timer.qid !== q.id) resetTimer(q); else drawTimer();
+  updateFinish(true);
   requestAnimationFrame(fitAll);
 }
 /* マスを開く：？ブロックをはがす（？なしのマスは全体を表示） */
@@ -203,48 +267,96 @@ function fitAll() {
   view.qt.style.padding = `0 ${Math.round(w * 0.045)}px`;
   Board.fitText(view.qt, Math.round(w * 0.031));
 }
+/* すべて開いたら「ジャンル選択へ戻る」ボタンを出す */
+let finishT;
+function updateFinish(now) {
+  clearTimeout(finishT);
+  if (!view || !view.q) return;
+  const v = view, done = isComplete(v.q);
+  if (!done) { v.finish.classList.remove('show'); return; }
+  if (now) v.finish.classList.add('show');
+  else finishT = setTimeout(() => { if (view === v && isComplete(v.q)) v.finish.classList.add('show'); }, 1500);
+}
+
+/* ---- BGM・効果音 ---- */
+let bgmQ = null;        // BGM を流している問題の id
+let bgmCut = false;     // カウントダウン・タイムアップで BGM を止めた
+let timeupT = null, gameoverT = null;
+function enterBoard(q) {
+  if (bgmQ === q.id && Sound.bgmPlaying()) return;
+  if (isComplete(q) || st(q).timeUp) return;
+  Sound.play('start');
+  Sound.bgmStart(); bgmQ = q.id; bgmCut = false;
+}
+function leaveBoard() {
+  if (bgmQ || Sound.bgmPlaying()) Sound.bgmStop(0.4);
+  bgmQ = null; bgmCut = false;
+  Sound.stopSound('countdown', 0.2);
+  clearTimeout(timeupT); clearTimeout(gameoverT);
+}
+function stopBgmForEnd() {
+  Sound.bgmStop(0.15); bgmQ = null; hudBgmLabel();
+  Sound.stopSound('countdown', 0.1);
+  clearTimeout(timeupT); clearTimeout(gameoverT);
+}
+function toggleBgm() {
+  if (Sound.bgmPlaying()) { Sound.bgmStop(0.3); bgmQ = null; }
+  else if (view && view.q) { Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false; }
+  updateHud();
+}
 
 /* ---- answers ---- */
 function revealAnswer(i) {
   if (!view || !view.q) return;
   const a = view.q.answers[i], s = st(view.q);
-  if (!a || (!Board.hasContent(a) && !(a.masks || []).length) || s.shown.has(i)) return;
+  if (!used(a) || s.shown.has(i)) return;
   const cell = view.b.cells[i];
   s.rest.delete(i); s.shown.add(i); cell.classList.remove('rest');
   setOpen(cell, view.cvs[i], true);
   cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
   Sound.play('correct');
-  const total = view.q.answers.filter((x) => Board.hasContent(x) || (x.masks || []).length).length;
-  if (total > 0 && s.shown.size === total) {
-    stopTimer();
+  if (isComplete(view.q)) {
+    stopTimer(); stopBgmForEnd();
     const v = view;
-    setTimeout(() => { if (view !== v) return; v.perfect.classList.add('show'); Sound.play('perfect'); }, 900);
-    setTimeout(() => v.perfect.classList.remove('show'), 5500);
+    if (s.rest.size === 0) {    // 全問正解
+      setTimeout(() => { if (view !== v) return; v.perfect.classList.add('show'); Sound.play('clear'); }, 500);
+      setTimeout(() => v.perfect.classList.remove('show'), 5500);
+    }
+    updateFinish();
   }
+  saveProgress();
 }
 function hideAnswer(i) {
   if (!view || !view.q) return;
   const s = st(view.q); s.shown.delete(i); s.rest.delete(i);
   setClosed(view.b.cells[i], view.cvs[i]);
   view.perfect.classList.remove('show');
+  updateFinish(true); saveProgress();
 }
 function revealRest() {
   if (!view || !view.q) return;
   const s = st(view.q), v = view;
-  stopTimer();
+  stopTimer(); stopBgmForEnd();
   let k = 0;
   v.q.answers.forEach((a, i) => {
-    if ((!Board.hasContent(a) && !(a.masks || []).length) || s.shown.has(i) || s.rest.has(i)) return;
+    if (!used(a) || s.shown.has(i) || s.rest.has(i)) return;
     s.rest.add(i);
     setTimeout(() => { if (view !== v) return; v.b.cells[i].classList.add('rest'); setOpen(v.b.cells[i], v.cvs[i], true); }, 200 * k++);
   });
+  clearTimeout(finishT);
+  finishT = setTimeout(() => updateFinish(true), 200 * k + 900);
+  saveProgress();
 }
 function clearAll() {
   if (!view || !view.q) return;
-  state[view.q.id] = { shown: new Set(), rest: new Set() };
+  state[view.q.id] = { shown: new Set(), rest: new Set(), timeUp: false };
   view.b.cells.forEach((c, i) => setClosed(c, view.cvs[i]));
   view.perfect.classList.remove('show'); view.timeup.classList.remove('show');
+  stopBgmForEnd();
   resetTimer(view.q);
+  updateFinish(true);
+  Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false;   // やり直し：BGM も最初から
+  saveProgress();
 }
 function wrong() {
   Sound.play('wrong');
@@ -253,7 +365,7 @@ function wrong() {
   clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove('show'), 750);
 }
 
-/* ---- timer ---- */
+/* ---- timer：残り5秒で BGM を止めてカウントダウン、0秒の 1.3 秒後に爆発（元のゲームと同じ流れ） ---- */
 function resetTimer(q) {
   stopTimer(); timer.qid = q.id; timer.remain = q.timeLimit || 60; timer.shown = false; drawTimer();
 }
@@ -261,27 +373,51 @@ function stopTimer() {
   if (timer.running) { timer.remain = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000)); }
   timer.running = false; clearInterval(timer.iv); drawTimer();
 }
+function startCountdown() {
+  const exact = Math.max(0, (timer.end - Date.now()) / 1000);
+  Sound.bgmStop(0.2); bgmQ = null; bgmCut = true; hudBgmLabel();
+  Sound.stopSound('countdown', 0);
+  Sound.play('countdown', { offset: Math.max(0, 5 - exact) });
+}
+function onTimeUp() {
+  const v = view;
+  if (!v || !v.q) return;
+  st(v.q).timeUp = true; saveProgress();
+  clearTimeout(timeupT); clearTimeout(gameoverT);
+  timeupT = setTimeout(() => {
+    if (view !== v) return;
+    Sound.play('explosion');
+    gameoverT = setTimeout(() => { if (view === v) Sound.play('gameover'); }, 700);
+    v.timeup.classList.add('show'); setTimeout(() => v.timeup.classList.remove('show'), 3000);
+  }, 1300);
+}
 function toggleTimer() {
   if (!view || !view.q) return;
-  if (timer.running) return stopTimer();
+  if (timer.running) { stopTimer(); Sound.stopSound('countdown', 0.1); return; }
   if (timer.remain <= 0) resetTimer(view.q);
   view.timeup.classList.remove('show');
   timer.shown = true; timer.running = true; timer.end = Date.now() + timer.remain * 1000;
+  if (timer.remain <= 5) startCountdown();     // 残り5秒以内から再開
   let last = timer.remain;
   clearInterval(timer.iv);
   timer.iv = setInterval(() => {
     const r = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000));
     if (r !== last) {
       last = r; timer.remain = r;
-      if (r > 0 && r <= 5) Sound.play('tick');
-      if (r === 0) {
-        timer.running = false; clearInterval(timer.iv); Sound.play('timeup');
-        if (view) { const v = view; v.timeup.classList.add('show'); setTimeout(() => v.timeup.classList.remove('show'), 2500); }
-      }
+      if (r === 5) startCountdown();
+      if (r === 0) { timer.running = false; clearInterval(timer.iv); onTimeUp(); }
       drawTimer();
     }
-  }, 100);
+  }, 50);
   drawTimer();
+}
+function resetTimerKey() {
+  if (!view || !view.q) return;
+  Sound.stopSound('countdown', 0.1); clearTimeout(timeupT); clearTimeout(gameoverT);
+  st(view.q).timeUp = false;
+  resetTimer(view.q); view.timeup.classList.remove('show');
+  if (bgmCut && !isComplete(view.q)) { Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false; hudBgmLabel(); }
+  saveProgress();
 }
 function drawTimer() {
   if (!view || !view.tEl) return;
@@ -294,17 +430,16 @@ function drawTimer() {
 /* ---- navigation / hud ---- */
 /* 画面の履歴：← / Backspace / PageUp / ブラウザの戻る / マウスの戻るボタン で前の画面へ */
 let navN = 0;
-async function goto(p, replace) {
+function goto(p, replace) {
   pos = p;
   if (replace) history.replaceState({ pos, n: navN }, '');
   else history.pushState({ pos, n: ++navN }, '');
-  qs = await Store.getQuestions();
   render();
+  if (p.mode === 'genres') refreshQuestions();
 }
-window.addEventListener('popstate', async (e) => {
+window.addEventListener('popstate', (e) => {
   if (!started || !e.state || !e.state.pos) return;
   navN = e.state.n; pos = e.state.pos;
-  qs = await Store.getQuestions();
   render();
 });
 function canBack() { return navN > 0 || !(pos.mode === 'deck' && pos.i === 0); }
@@ -329,6 +464,11 @@ function prev() {
     case 'board': return goto({ mode: 'intro', qi: pos.qi });
   }
 }
+function goHome() {
+  Sound.bgmStop(0.15); saveProgress();
+  location.href = 'index.html';
+}
+function toggleHelp(show) { $('helpOv').classList.toggle('hidden-el', show === undefined ? undefined : !show); }
 function qLabel(qi) {
   const g = genres().find((x) => x.name === genreOf(qs[qi]));
   return `${g.name}　問題${g.idx.indexOf(qi) + 1}`;
@@ -342,24 +482,62 @@ function updateHud() {
     intro: () => `${qLabel(pos.qi)}（1枚目）`,
     board: () => `${qLabel(pos.qi)}（2枚目）`,
   }[pos.mode]();
-  $('hud').innerHTML = `<button class="hud-back" ${canBack() ? '' : 'disabled'}>◀ 戻る</button>${label}　<kbd>H</kbd> 操作一覧`;
-  $('hud').querySelector('.hud-back').onclick = (e) => { e.stopPropagation(); back(); };
+  const hud = $('hud');
+  hud.innerHTML = `<button class="hud-back" ${canBack() ? '' : 'disabled'}>◀ 戻る</button><span class="hud-label"></span>`
+    + (pos.mode === 'board' ? `<button class="hud-btn" data-act="bgm">♪ BGM ${Sound.bgmPlaying() ? 'ON' : 'OFF'} <kbd>B</kbd></button>` : '')
+    + `<button class="hud-btn" data-act="help"><kbd>?</kbd> 操作一覧</button><button class="hud-btn" data-act="home">⌂ ホーム <kbd>H</kbd></button>`;
+  hud.querySelector('.hud-label').textContent = label;
+  hud.querySelector('.hud-back').onclick = (e) => { e.stopPropagation(); back(); };
+  hud.querySelectorAll('.hud-btn').forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    ({ bgm: toggleBgm, help: () => toggleHelp(), home: goHome })[b.dataset.act]();
+  });
   pokeHud();
+}
+/* BGM ボタンの表示だけ更新（HUD は出さない） */
+function hudBgmLabel() {
+  const b = document.querySelector('#hud [data-act=bgm]');
+  if (b) b.innerHTML = `♪ BGM ${Sound.bgmPlaying() ? 'ON' : 'OFF'} <kbd>B</kbd>`;
 }
 function pokeHud() {
   $('hud').classList.remove('hidden'); document.body.classList.remove('hide-cursor');
   clearTimeout(hudT); hudT = setTimeout(() => { $('hud').classList.add('hidden'); document.body.classList.add('hide-cursor'); }, 2500);
 }
 document.addEventListener('mousemove', pokeHud);
-window.addEventListener('resize', () => requestAnimationFrame(fitAll));
+window.addEventListener('resize', () => requestAnimationFrame(() => { fitAll(); const sc = document.querySelector('.screen'); if (sc && sc._check) sc._check(); }));
 
+/* ---- 問題の読み込み（クラウドの最新） ---- */
+let refreshing = null;
+function refreshQuestions() {
+  if (refreshing) return refreshing;
+  refreshing = Store.getQuestions().then((list) => {
+    if (JSON.stringify(list) !== JSON.stringify(qs)) {
+      qs = list;
+      if (started && (pos.mode === 'genres' || pos.mode === 'list')) render();
+    }
+  }).catch(() => {}).finally(() => { refreshing = null; });
+  return refreshing;
+}
+/* 問題の画像を先に読み込んでおく（出題時にすぐ表示されるように） */
+const preloaded = new Set();
+function preloadImages(q) {
+  if (!q) return;
+  (q.answers || []).forEach((a) => {
+    if (!a.image || preloaded.has(a.image)) return;
+    preloaded.add(a.image); const im = new Image(); im.src = a.image;
+  });
+}
+
+let resumePos = null;
 function start(fs) {
   if (started) return; started = true;
   Sound.unlock();
   $('startOv').classList.add('hidden-el');
   if (fs && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (resumePos) pos = resumePos;
   history.replaceState({ pos, n: 0 }, '');
   render();
+  setTimeout(() => qs.forEach(preloadImages), 1500);
 }
 $('startFs').onclick = () => start(true);
 $('startWin').onclick = () => start(false);
@@ -370,9 +548,10 @@ document.addEventListener('keydown', (e) => {
   const fm = /^F([1-9]|10)$/.exec(e.key);
   if (fm) e.preventDefault();                    // F1ヘルプ / F5再読込 などを無効化
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'h' || e.key === 'H') { e.preventDefault(); goHome(); return; }   // いつでもホーム画面へ
   if (!started) { if (e.key === 'Enter' || e.key === ' ' || fm) { e.preventDefault(); start(false); } return; }
   const help = $('helpOv');
-  if (e.key === 'h' || e.key === 'H' || e.key === '?') { help.classList.toggle('hidden-el'); return; }
+  if (e.key === '?' || e.key === '/') { toggleHelp(); return; }
   if (e.key === 'Escape') { help.classList.add('hidden-el'); return; }
   const n = fm ? +fm[1] - 1 : (e.code in DIGIT ? DIGIT[e.code] : -1);
   if (n >= 0) {
@@ -386,13 +565,17 @@ document.addEventListener('keydown', (e) => {
       if (e.target.closest && e.target.closest('button') && e.key !== 'ArrowRight' && e.key !== 'PageDown') return; // ボタン上の Enter はボタン操作
       e.preventDefault(); next(); break;
     case 'ArrowLeft': case 'PageUp': case 'Backspace': case 'BrowserBack': e.preventDefault(); back(); break;
+    case 'ArrowDown': case 'ArrowUp':
+      if (view && view.grid) { e.preventDefault(); view.grid.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * view.grid.clientHeight * 0.45, behavior: 'smooth' }); }
+      break;
     case 'Home': goto({ mode: 'deck', i: 0 }); break;
     case 'End': case 'g': case 'G': goto({ mode: 'genres' }); break;
     case 'x': case 'X': wrong(); break;
     case 't': case 'T': toggleTimer(); break;
-    case 'r': case 'R': if (view && view.q) { resetTimer(view.q); view.timeup.classList.remove('show'); } break;
+    case 'r': case 'R': resetTimerKey(); break;
     case 'a': case 'A': revealRest(); break;
     case 'c': case 'C': clearAll(); break;
+    case 'b': case 'B': if (pos.mode === 'board') toggleBgm(); break;
   }
 });
 /* クリックで進むのは冒頭スライドと問題の1枚目のみ（ボード上の誤クリックで進まないように） */
@@ -402,12 +585,27 @@ document.addEventListener('click', (e) => {
 });
 
 (async () => {
+  Sound.loadAll(); Sound.preload();
   qs = await Store.getQuestions();
-  Sound.loadAll();
+  ready = true;
+  const saved = loadProgress();
   const m = /q=(\d+)/.exec(location.hash);
   if (m && qs[+m[1] - 1]) pos = { mode: 'intro', qi: +m[1] - 1 };
+  else if (saved) {
+    const p = resolvePos(saved);
+    if (p && !(p.mode === 'deck' && p.i === 0)) {
+      resumePos = p;
+      const info = $('resumeInfo');
+      info.innerHTML = `前回の続きから再開します（出題済 ${played.size} 問）<button class="btn small" id="restartBtn">最初からやり直す</button>`;
+      info.classList.remove('hidden-el');
+      $('restartBtn').onclick = () => { resetProgress(); resumePos = null; info.classList.add('hidden-el'); };
+    }
+  }
+  const cs = Cloud.state();
   $('startInfo').textContent = `スライド：タイトル → ルール説明 → 例題 → ジャンル選択（${genres().length} ジャンル／${qs.length} 問）`
+    + (cs.mode === 'offline' ? '　※クラウドにつながらないため、この PC に保存された問題を使います' : '')
     + (m && qs[+m[1] - 1] ? `　※第${m[1]}問のプレビューから開始` : '');
+  if (started && (pos.mode === 'genres' || pos.mode === 'list')) render();
 })();
 </script>
 

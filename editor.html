@@ -25,6 +25,12 @@
   </aside>
   <main class="main">
     <div class="edit-wrap">
+      <div class="keybar hidden-el" id="keybar">
+        <span>🔒 <b>閲覧モード</b>：問題を作成・編集するには「編集キー」を入力してください</span>
+        <input type="password" id="keyInput" placeholder="編集キー" autocomplete="off" spellcheck="false">
+        <button class="btn small primary" id="keyBtn">編集を始める</button>
+        <span class="msg" id="keyMsg"></span>
+      </div>
       <div class="toolbar">
         <h2 id="qno">第1問</h2>
         <label>ジャンル <input type="text" id="genre" list="genreList" placeholder="例：社会" maxlength="20"></label>
@@ -82,9 +88,10 @@
   </main>
 </div>
 <script src="js/store.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/board.js"></script>
 <script>
-let qs = [], cur = 0, saveTimer = null;
+let qs = [], cur = 0, saveTimer = null, readOnly = true;   // 読み込みが終わるまでは編集不可
 const $ = (id) => document.getElementById(id);
 const board = Board.createBoard('edit');
 $('boardHost').appendChild(board.el);
@@ -152,7 +159,7 @@ async function setCellImage(i, f) {
 /* マス上のポインター操作：選択／？ブロックの描画・移動・拡大縮小・削除 */
 board.el.addEventListener('pointerdown', (e) => {
   const cell = e.target.closest('.cell');
-  if (!cell || e.button !== 0) return;
+  if (!cell || e.button !== 0 || readOnly) return;
   const i = +cell.dataset.i;
   if (i !== sel) { select(i); e.preventDefault(); return; }
   if (board.el.classList.contains('view-answer')) return;
@@ -198,9 +205,9 @@ function endDrag() {
 board.el.addEventListener('pointerup', endDrag);
 board.el.addEventListener('pointercancel', endDrag);
 board.cells.forEach((cell, i) => {
-  cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drag'); };
+  cell.ondragover = (e) => { e.preventDefault(); if (!readOnly) cell.classList.add('drag'); };
   cell.ondragleave = () => cell.classList.remove('drag');
-  cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); setCellImage(i, e.dataTransfer.files[0]); };
+  cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag'); if (!readOnly) setCellImage(i, e.dataTransfer.files[0]); };
 });
 new ResizeObserver(() => board.cells.forEach((c) => Board.fitCell(c, board.el.clientWidth))).observe(board.el);
 
@@ -218,7 +225,7 @@ async function pasteBlob(blob) {
   toast(`答え${CIRC[i]}に画像を貼り付けました`);
 }
 document.addEventListener('paste', async (e) => {
-  const dt = e.clipboardData; if (!dt) return;
+  const dt = e.clipboardData; if (!dt || readOnly) return;
   const item = [...dt.items].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
   if (item) { e.preventDefault(); return pasteBlob(item.getAsFile()); }
   if (e.target.closest && e.target.closest('input, textarea')) return;   // 文字入力欄では普通の貼り付け
@@ -295,10 +302,92 @@ function renderGenres() {
   set.forEach((g) => { const o = document.createElement('option'); o.value = g; $('genreList').appendChild(o); });
 }
 function renderAll() { renderList(); renderEditor(); renderGenres(); }
-function changed() {
-  $('saved').textContent = '保存中…';
+/* 変更を保存：すぐこの PC に保存し、少し待ってクラウドへ（編集キーがあるとき） */
+function changed(touch = true) {
+  if (readOnly) return;
+  if (touch && qs[cur]) qs[cur].updatedAt = Date.now();
+  if (Cloud.state().mode === 'local') setStatus('saving');
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => { await Store.saveQuestions(qs); $('saved').textContent = '✓ 保存しました'; renderList(); }, 300);
+  saveTimer = setTimeout(async () => {
+    await Store.saveQuestions(qs); renderList();
+    if (Cloud.state().mode === 'local') setStatus('local');
+  }, 300);
+  Cloud.schedulePush(() => qs);
+}
+const STATUS = {
+  saving: ['保存中…', 'info'], waiting: ['☁ 保存中…', 'info'], local: ['✓ このPCに保存しました', ''],
+  synced: ['☁ クラウドに保存済み', ''], saved: ['☁ クラウドに保存しました', ''], keyok: ['☁ クラウドに保存済み', ''],
+  offline: ['⚠ オフライン：このPCに保存済み（つながったら自動でクラウドへ保存）', 'warn'],
+  badkey: ['⚠ 編集キーが違うため、クラウドに保存できません', 'warn'], nokey: ['🔒 閲覧のみ', 'info'], pending: ['☁ 保存待ち', 'info'],
+};
+function setStatus(s) {
+  const [t, cls] = STATUS[s] || ['', ''];
+  const el = $('saved'); el.textContent = t; el.className = 'saved' + (cls ? ' ' + cls : '');
+  if (s === 'badkey' && !readOnly) showKeybar('編集キーが変更されたか、正しくありません。もう一度入力してください。');
+}
+Cloud.onStatus((s) => { if (s.mode !== 'unknown' && !(readOnly && s.status !== 'offline')) setStatus(s.status); });
+Cloud.onMerge(() => {   // 別の画面（別の PC）での変更を取り込んだ
+  const id = qs[cur] && qs[cur].id;
+  cur = Math.max(0, qs.findIndex((q) => q.id === id));
+  if (!qs.length) qs.push(Store.newQuestion());
+  renderAll(); toast('別の画面での変更を取り込みました');
+});
+window.addEventListener('beforeunload', (e) => {
+  const s = Cloud.state();
+  if (!readOnly && s.key && ['waiting', 'saving'].includes(s.status)) { Cloud.push(); e.preventDefault(); e.returnValue = ''; }
+});
+
+/* ---- 編集キー（閲覧モード） ---- */
+function showKeybar(msg) {
+  readOnly = true; applyMode();
+  $('keybar').classList.remove('hidden-el');
+  $('keyMsg').textContent = msg || '';
+}
+function applyMode() {
+  document.body.classList.toggle('readonly', readOnly);
+  [qInput, $('genre'), $('timeLimit')].forEach((el) => (el.disabled = readOnly));
+  if (readOnly) setStatus('nokey');
+}
+async function submitKey() {
+  const k = $('keyInput').value.trim(); if (!k) return;
+  $('keyBtn').disabled = true; $('keyMsg').textContent = '確認中…';
+  const ok = await Cloud.setKey(k);
+  $('keyBtn').disabled = false;
+  if (ok) { $('keyMsg').textContent = ''; location.reload(); return; }
+  $('keyMsg').textContent = ok === null ? '通信できませんでした。インターネット接続を確認してください。' : '編集キーが違います。';
+}
+$('keyBtn').onclick = submitKey;
+$('keyInput').onkeydown = (e) => { if (e.key === 'Enter') submitKey(); };
+
+/* ---- クラウド保存を始める前に、この PC だけに保存していた問題 ---- */
+async function offerMigration() {
+  const list = await Cloud.takePendingMigration();
+  if (!list.length) return;
+  const ids = new Set(qs.map((q) => q.id));
+  const dlg = document.createElement('div'); dlg.className = 'dialog';
+  dlg.innerHTML = `<div class="box"><h2>☁ このPCに残っている問題があります</h2>
+    <p class="note">クラウド保存を始める前に、このPCのブラウザだけに保存していた問題のうち、クラウドにない（または内容が違う）問題が ${list.length} 問あります。クラウドに入れる問題を選んでください。</p>
+    <ul></ul><div class="acts"><button class="btn" data-act="skip">入れない（このPCに保管しておく）</button><button class="btn primary" data-act="add">選んだ問題をクラウドに入れる</button></div></div>`;
+  const ul = dlg.querySelector('ul');
+  list.forEach((q, k) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<label><input type="checkbox" checked data-k="${k}"><span><b></b><br><small></small></span></label>`;
+    li.querySelector('b').textContent = `${(q.genre || '').trim() || 'その他'}｜${q.text || '（お題未入力）'}`;
+    li.querySelector('small').textContent = ids.has(q.id) ? 'クラウドにある同じ問題を、このPCの内容で置き換えます' : '新しい問題として追加します';
+    ul.appendChild(li);
+  });
+  document.body.appendChild(dlg);
+  dlg.querySelector('[data-act=skip]').onclick = async () => {
+    await Cloud.clearPendingMigration(); dlg.remove();
+    toast('このPCの問題はそのまま保管しています（トップページから書き出せます）');
+  };
+  dlg.querySelector('[data-act=add]').onclick = async () => {
+    const pick = [...ul.querySelectorAll('input:checked')].map((c) => list[+c.dataset.k]);
+    pick.forEach((q) => { q.updatedAt = Date.now(); const i = qs.findIndex((x) => x.id === q.id); if (i >= 0) qs[i] = q; else qs.push(q); });
+    await Cloud.clearPendingMigration(); dlg.remove();
+    renderAll(); changed(false);
+    toast(`${pick.length} 問をクラウドに入れました`);
+  };
 }
 $('genre').oninput = () => { qs[cur].genre = $('genre').value; changed(); };
 $('genre').onchange = renderGenres;
@@ -308,13 +397,27 @@ $('dupBtn').onclick = () => { const c = JSON.parse(JSON.stringify(qs[cur])); c.i
 $('delBtn').onclick = () => {
   if (!confirm(`第${cur + 1}問を削除しますか？`)) return;
   qs.splice(cur, 1); if (!qs.length) qs.push(Store.newQuestion());
-  cur = Math.min(cur, qs.length - 1); renderAll(); changed();
+  cur = Math.min(cur, qs.length - 1); renderAll(); changed(false);
 };
-const move = (d) => { const j = cur + d; if (j < 0 || j >= qs.length) return; [qs[cur], qs[j]] = [qs[j], qs[cur]]; cur = j; renderAll(); changed(); };
+const move = (d) => { const j = cur + d; if (j < 0 || j >= qs.length) return; [qs[cur], qs[j]] = [qs[j], qs[cur]]; cur = j; renderAll(); changed(false); };
 $('upBtn').onclick = () => move(-1);
 $('downBtn').onclick = () => move(1);
 
-Store.getQuestions().then((list) => { qs = list; renderAll(); });
+/* 読み込み：クラウドの最新（この PC に未送信の変更があればまとめて送る） */
+(async () => {
+  setStatus('waiting'); $('saved').textContent = '読み込み中…';
+  qs = await Store.getQuestions({ autoPush: true });
+  const cs = Cloud.state();
+  readOnly = false;
+  if (cs.mode === 'cloud' || cs.mode === 'offline') {
+    if (!cs.key) readOnly = true;
+    else if (cs.mode === 'cloud' && (await Cloud.checkKey(cs.key)) === false) readOnly = true;
+  }
+  if (!qs.length) { qs.push(Store.newQuestion()); if (!readOnly) changed(); }
+  renderAll();
+  if (readOnly) showKeybar(cs.key ? '編集キーが変更されたか、正しくありません。もう一度入力してください。' : '');
+  else { applyMode(); setStatus(cs.mode === 'local' ? 'local' : (cs.pending ? 'waiting' : (cs.mode === 'offline' ? 'offline' : 'synced'))); offerMigration(); }
+})();
 </script>
 </body>
 </html>

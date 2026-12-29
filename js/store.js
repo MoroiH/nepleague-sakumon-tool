@@ -1,4 +1,5 @@
-/* データ保存（IndexedDB）: 問題・効果音をブラウザ内に保存 */
+/* データ保存（IndexedDB）: 問題の作業コピー・同期情報・差し替えた効果音をブラウザ内に保存
+   問題はクラウド（js/cloud.js）と自動で同期します */
 (function () {
   const DB_NAME = 'nepq-sakumon-tool', STORE = 'kv';
   let dbp = null;
@@ -40,10 +41,17 @@
       .forEach((t, i) => (q.answers[i].text = t));
     return q;
   }
-  async function getQuestions() {
+  /* 問題一覧：クラウド（js/cloud.js）があればクラウドの最新、なければこの PC の保存内容 */
+  async function getQuestions(opts) {
+    if (window.Cloud) return Cloud.load(opts);
     let qs = await get('questions');
     if (!qs) { qs = [sample()]; await set('questions', qs); }
     return qs;
+  }
+  /* 大きすぎる画像を縮小し直す（クラウドの 1 枚あたりの上限対策） */
+  async function shrinkImage(blob, max = 1200) {
+    const url = await fileToDataURL(blob, max);
+    return (await fetch(url)).blob();
   }
   /* 画像を縮小して dataURL に */
   function fileToDataURL(file, max = 1000) {
@@ -66,9 +74,10 @@
     });
   }
   window.Store = {
-    get, set, uid, newQuestion, getQuestions, fileToDataURL,
+    get, set, uid, newQuestion, sample, getQuestions, fileToDataURL, shrinkImage,
     saveQuestions: (qs) => set('questions', qs),
-    getSounds: async () => (await get('sounds')) || {},
-    saveSounds: (s) => set('sounds', s),
+    // 差し替えた効果音（この PC のみ）。音源を Scratch 版に変えたので、以前の差し替え（'sounds'）は使わない
+    getSounds: async () => (await get('sounds2')) || {},
+    saveSounds: (s) => set('sounds2', s),
   };
 })();
