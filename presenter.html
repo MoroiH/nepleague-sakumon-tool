@@ -600,6 +600,8 @@ function endPair() {
   partnerWin = null;
 }
 window.addEventListener('pagehide', () => post({ t: 'bye' }));
+// ブラウザの「戻る」でこの画面がそのまま復元されたとき：もう一方のウィンドウはないので 1 画面に戻す
+window.addEventListener('pageshow', (e) => { if (e.persisted && !chan && role !== 'solo') setRole('solo'); });
 function onPairMsg(m) {
   switch (m.t) {
     case 'hello': if (!isPopup) post({ t: 'init', snap: snapshot(true) }); break;   // 開いたウィンドウに今の状態を渡す
