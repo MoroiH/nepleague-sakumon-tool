@@ -139,8 +139,7 @@ async function renderSounds() {
     row.innerHTML = `<span class="lbl"></span>
       <button class="btn small" data-act="play">▶ 試聴</button>
       <button class="btn small" data-act="file">ファイルを選ぶ</button>
-      <button class="btn small" data-act="reset" ${s[k] ? '' : 'disabled'}>標準に戻す</button>
-      <span class="note">${s[k] ? '差し替え中' : '標準'}</span>
+      ${s[k] ? '<button class="btn small" data-act="reset">標準に戻す</button><span class="note">差し替え中</span>' : ''}
       <input type="file" accept="audio/*" hidden>`;
     row.querySelector('.lbl').textContent = Sound.labels[k];
     const file = row.querySelector('input'), playBtn = row.querySelector('[data-act=play]');
@@ -151,7 +150,8 @@ async function renderSounds() {
       else { Sound.bgmStart({ force: true }); playBtn.textContent = '■ 停止'; }
     };
     row.querySelector('[data-act=file]').onclick = () => file.click();
-    row.querySelector('[data-act=reset]').onclick = async () => {
+    const reset = row.querySelector('[data-act=reset]');
+    if (reset) reset.onclick = async () => {
       const cur = await Store.getSounds(); delete cur[k]; await Store.saveSounds(cur);
       await Sound.loadCustom(k, null); renderSounds();
     };

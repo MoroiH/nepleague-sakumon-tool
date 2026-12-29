@@ -270,7 +270,25 @@ body.readonly .toolbar input{background:#f1f3f6}
 .cloud-status.ok{color:#16833a}
 .cloud-status.warn{color:#c00000}
 .keyrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.snd-row .lbl{width:210px}
 .snd-row .note{min-width:4em}
 .bgm-row input[type=range]{width:160px;vertical-align:middle}
 .credit{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.6}
 .credit a{color:var(--accent)}
+
+/* ===== 問題選択：問題文は出さない（ネタバレ防止。発表者ビューの PC 側だけ表示） ===== */
+.pick small:empty{display:none}
+.dual-info{font-size:13px;line-height:1.7;max-width:620px;margin:6px auto 12px}
+.dual-info kbd{font-size:11px}
+
+/* ===== 発表者ビュー：PC 側（operator）は「？」をはがした答えつきの画面 ===== */
+body.role-operator .board.present .mask{display:none}
+body.role-operator .board.present .cv.concealed{visibility:visible}
+body.role-operator .board.present .cell.opened .cv{filter:brightness(.5) saturate(.55)}
+body.role-operator .board.present .cell.opened::before{content:"✓";position:absolute;z-index:7;right:.5cqw;top:.5cqw;width:3.4cqw;height:3.4cqw;border-radius:50%;background:#16a34a;color:#fff;font-size:2.3cqw;font-weight:900;display:flex;align-items:center;justify-content:center;border:.22cqw solid #fff;box-shadow:0 .2cqw .5cqw #0007;pointer-events:none}
+.hud-role{background:#16a34a;color:#fff;font-weight:700;border-radius:6px;padding:3px 8px;font-size:12px}
+/* テレビ側（audience）：操作用の表示は出さない */
+body.role-audience{cursor:none}
+body.role-audience .hud,body.role-audience .finish-btn,body.role-audience #helpOv{display:none!important}
+body.role-audience .stage{pointer-events:none}
+body.role-audience .overlay{cursor:default}

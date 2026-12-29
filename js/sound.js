@@ -22,6 +22,7 @@
   const builtin = {}, custom = {}, loading = {};
   const active = new Set();
   const log = [];   // 鳴らした音の記録（動作確認用）
+  let muted = false; // 発表者ビューのテレビ側ウィンドウは音を出さない（音は PC 側から）
 
   function ac() {
     if (!ctx) {
@@ -58,6 +59,7 @@
   }
   /* 効果音を鳴らす（読み込み中なら、読み込めしだい鳴らす。1.5 秒以上遅れるならやめる） */
   function play(name, opt = {}) {
+    if (muted) return null;
     log.push({ name, t: Date.now(), offset: opt.offset || 0 });
     const buf = custom[name] || builtin[name];
     if (buf) return startBuffer(buf, name, opt);
@@ -82,7 +84,7 @@
   const bgmVolume = () => { try { const v = parseFloat(localStorage.getItem('nepq-bgm-vol')); return isNaN(v) ? 1 : Math.min(1, Math.max(0, v)); } catch (e) { return 1; } };
   async function bgmStart(opt = {}) {
     bgmStop(0);
-    if (!opt.force && !bgmEnabled()) return false;   // force: 試聴（設定が OFF でも鳴らす）
+    if (muted || (!opt.force && !bgmEnabled())) return false;   // force: 試聴（設定が OFF でも鳴らす）
     const token = {}; bgm.token = token;
     log.push({ name: 'bgm-start', t: Date.now() });
     const own = custom.bgm;
@@ -137,7 +139,13 @@
     await Promise.all(Object.keys(s).filter((k) => LABELS[k]).map((k) => loadCustom(k, s[k])));
   }
 
+  function setMuted(m) {
+    muted = !!m;
+    if (muted) { bgmStop(0); [...active].forEach((h) => stopHandle(h, 0)); }
+  }
+
   window.Sound = {
+    setMuted, isMuted: () => muted,
     play, stopSound, preload, loadCustom, loadAll, unlock: ac,
     bgmStart, bgmStop, bgmPlaying, bgmEnabled, bgmSetEnabled, bgmVolume, bgmSetVolume,
     names: Object.keys(LABELS), labels: LABELS, files: FILES, log,

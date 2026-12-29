@@ -24,10 +24,20 @@
     <p class="note" id="startInfo">問題を読み込んでいます…</p>
     <p class="note resume hidden-el" id="resumeInfo"></p>
     <p style="margin:22px 0 10px">
+      <button class="btn primary hidden-el" id="startDual" style="font-size:18px;padding:12px 26px">📺 テレビに映して開始（発表者ビュー）</button>
       <button class="btn primary" id="startFs" style="font-size:18px;padding:12px 26px">全画面で開始</button>
       <button class="btn" id="startWin">ウィンドウのまま開始</button>
     </p>
+    <p class="note dual-info" id="dualInfo"></p>
     <p class="note"><kbd>?</kbd> キーで操作一覧 ／ <kbd>H</kbd> キーでいつでもホーム画面へ ／ <a href="index.html">ホームへ戻る</a></p>
+  </div>
+</div>
+
+<div class="overlay hidden-el" id="tvOv">
+  <div class="box" style="text-align:center">
+    <h2>📺 テレビ（回答者）用の画面</h2>
+    <p class="note" id="tvMsg"></p>
+    <p style="margin:18px 0 4px"><button class="btn primary" id="tvFs" style="font-size:18px;padding:12px 26px">テレビに全画面で表示</button></p>
   </div>
 </div>
 
@@ -47,10 +57,12 @@
       <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
       <span><kbd>B</kbd></span><span>BGM を止める ／ 流す</span>
       <span><kbd>H</kbd></span><span>ホーム画面（トップページ）に戻る（出題済みの記録は残ります）</span>
+      <span><kbd>F</kbd></span><span>このウィンドウの全画面表示を切り替え</span>
       <span><kbd>Home</kbd></span><span>最初のスライド</span>
       <span><kbd>?</kbd> ／ <kbd>Esc</kbd></span><span>この一覧を表示／閉じる</span>
     </div>
-    <p class="note" style="margin-top:14px">10個の答えがすべて開くと、画面下に「ジャンル選択へ戻る」ボタンが出ます。</p>
+    <p class="note" style="margin-top:14px">10個の答えがすべて開くと、画面下に「ジャンル選択へ戻る」ボタンが出ます。<br>
+      発表者ビュー（HDMI で画面を「拡張」してつないだとき）：テレビには「？」つきの画面、この PC には答えが見える画面（開いた答えは ✓）が出ます。操作はこの PC で行います。</p>
   </div>
 </div>
 
@@ -98,23 +110,22 @@ function isComplete(q) {
 
 /* ---- 進行状況（出題済み・開いた答え）をこのタブに保存：H でホームに戻っても続きから ---- */
 const SS = 'nepq-present';
+const posWithId = () => { const p = { ...pos }; if (p.qi != null && qs[p.qi]) p.qid = qs[p.qi].id; return p; };
+const serState = () => Object.fromEntries(Object.entries(state).map(([id, s]) => [id, { shown: [...s.shown], rest: [...s.rest], timeUp: !!s.timeUp }]));
+function restoreState(d) {
+  played.clear(); (d.played || []).forEach((id) => played.add(id));
+  Object.keys(state).forEach((k) => delete state[k]);
+  for (const [id, s] of Object.entries(d.state || {})) state[id] = { shown: new Set(s.shown), rest: new Set(s.rest), timeUp: !!s.timeUp };
+}
 function saveProgress() {
-  try {
-    const p = { ...pos };
-    if (p.qi != null && qs[p.qi]) p.qid = qs[p.qi].id;
-    sessionStorage.setItem(SS, JSON.stringify({
-      played: [...played],
-      state: Object.fromEntries(Object.entries(state).map(([id, s]) => [id, { shown: [...s.shown], rest: [...s.rest], timeUp: !!s.timeUp }])),
-      pos: p,
-    }));
-  } catch (e) { /* ignore */ }
+  try { sessionStorage.setItem(SS, JSON.stringify({ played: [...played], state: serState(), pos: posWithId() })); } catch (e) { /* ignore */ }
+  sync();
 }
 function loadProgress() {
   try {
     const d = JSON.parse(sessionStorage.getItem(SS) || 'null');
     if (!d) return null;
-    (d.played || []).forEach((id) => played.add(id));
-    for (const [id, s] of Object.entries(d.state || {})) state[id] = { shown: new Set(s.shown), rest: new Set(s.rest), timeUp: !!s.timeUp };
+    restoreState(d);
     return d.pos || null;
   } catch (e) { return null; }
 }
@@ -204,7 +215,8 @@ function buildQuestionMenu(stage, genre) {
   const grid = sc.querySelector('.pick-grid');
   g.idx.forEach((qi, k) => {
     const q = qs[qi];
-    grid.appendChild(pickButton(k + 1, 'q', `問題${k + 1}`, q.text || '（お題未入力）', played.has(q.id),
+    // 問題文はネタバレになるので出さない（発表者ビューの PC 側だけ、確認用に表示）
+    grid.appendChild(pickButton(k + 1, 'q', `問題${k + 1}`, role === 'operator' ? (q.text || '（お題未入力）') : '', played.has(q.id),
       () => goto({ mode: 'intro', qi }), k * 0.04));
   });
   const back = document.createElement('button'); back.className = 'btn back'; back.textContent = '← ジャンル選択へ戻る';
@@ -241,6 +253,7 @@ function buildQuestion(q, stage) {
 }
 /* マスを開く：？ブロックをはがす（？なしのマスは全体を表示） */
 function setOpen(cell, cv, animate) {
+  cell.classList.add('opened');
   const masks = cv.querySelectorAll('.mask');
   if (masks.length) {
     masks.forEach((m, k) => {
@@ -256,7 +269,7 @@ function setOpen(cell, cv, animate) {
   }
 }
 function setClosed(cell, cv) {
-  cell.classList.remove('rest');
+  cell.classList.remove('rest', 'opened');
   cv.querySelectorAll('.mask').forEach((m) => { m.classList.remove('peel', 'gone'); m.style.animationDelay = ''; });
   if (cv.classList.contains('nomask')) cv.classList.add('concealed');
 }
@@ -319,8 +332,8 @@ function revealAnswer(i) {
     stopTimer(); stopBgmForEnd();
     const v = view;
     if (s.rest.size === 0) {    // 全問正解
-      setTimeout(() => { if (view !== v) return; v.perfect.classList.add('show'); Sound.play('clear'); }, 500);
-      setTimeout(() => v.perfect.classList.remove('show'), 5500);
+      setTimeout(() => { if (view !== v) return; v.perfect.classList.add('show'); Sound.play('clear'); sync(); }, 500);
+      setTimeout(() => { v.perfect.classList.remove('show'); sync(); }, 5500);
     }
     updateFinish();
   }
@@ -341,7 +354,7 @@ function revealRest() {
   v.q.answers.forEach((a, i) => {
     if (!used(a) || s.shown.has(i) || s.rest.has(i)) return;
     s.rest.add(i);
-    setTimeout(() => { if (view !== v) return; v.b.cells[i].classList.add('rest'); setOpen(v.b.cells[i], v.cvs[i], true); }, 200 * k++);
+    setTimeout(() => { if (view !== v || !st(v.q).rest.has(i)) return; v.b.cells[i].classList.add('rest'); setOpen(v.b.cells[i], v.cvs[i], true); }, 200 * k++);
   });
   clearTimeout(finishT);
   finishT = setTimeout(() => updateFinish(true), 200 * k + 900);
@@ -358,8 +371,13 @@ function clearAll() {
   Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false;   // やり直し：BGM も最初から
   saveProgress();
 }
+let wrongN = 0;   // ×を出した回数（テレビ側に同じ×を出すため）
 function wrong() {
   Sound.play('wrong');
+  if (!view || !view.q) return;
+  wrongN++; showWrongMark(); sync();
+}
+function showWrongMark() {
   if (!view || !view.q) return;
   const w = view.wrong; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show');
   clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove('show'), 750);
@@ -388,7 +406,8 @@ function onTimeUp() {
     if (view !== v) return;
     Sound.play('explosion');
     gameoverT = setTimeout(() => { if (view === v) Sound.play('gameover'); }, 700);
-    v.timeup.classList.add('show'); setTimeout(() => v.timeup.classList.remove('show'), 3000);
+    v.timeup.classList.add('show'); sync();
+    setTimeout(() => { v.timeup.classList.remove('show'); sync(); }, 3000);
   }, 1300);
 }
 function toggleTimer() {
@@ -425,6 +444,7 @@ function drawTimer() {
   e.classList.toggle('on', !!timer.shown);
   e.classList.toggle('warn', timer.shown && timer.remain <= 5);
   e.textContent = timer.remain;
+  sync();
 }
 
 /* ---- navigation / hud ---- */
@@ -466,6 +486,13 @@ function prev() {
 }
 function goHome() {
   Sound.bgmStop(0.15); saveProgress();
+  post({ t: 'home' });   // 発表者ビュー：もう一方のウィンドウも終わる
+  leaveToHome();
+}
+function leaveToHome() {
+  endPair();
+  if (isPopup) { window.close(); return; }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   location.href = 'index.html';
 }
 function toggleHelp(show) { $('helpOv').classList.toggle('hidden-el', show === undefined ? undefined : !show); }
@@ -483,7 +510,8 @@ function updateHud() {
     board: () => `${qLabel(pos.qi)}（2枚目）`,
   }[pos.mode]();
   const hud = $('hud');
-  hud.innerHTML = `<button class="hud-back" ${canBack() ? '' : 'disabled'}>◀ 戻る</button><span class="hud-label"></span>`
+  hud.innerHTML = (role === 'operator' ? '<span class="hud-role">📺 発表者ビュー（テレビには「？」つきの画面）</span>' : '')
+    + `<button class="hud-back" ${canBack() ? '' : 'disabled'}>◀ 戻る</button><span class="hud-label"></span>`
     + (pos.mode === 'board' ? `<button class="hud-btn" data-act="bgm">♪ BGM ${Sound.bgmPlaying() ? 'ON' : 'OFF'} <kbd>B</kbd></button>` : '')
     + `<button class="hud-btn" data-act="help"><kbd>?</kbd> 操作一覧</button><button class="hud-btn" data-act="home">⌂ ホーム <kbd>H</kbd></button>`;
   hud.querySelector('.hud-label').textContent = label;
@@ -501,7 +529,8 @@ function hudBgmLabel() {
 }
 function pokeHud() {
   $('hud').classList.remove('hidden'); document.body.classList.remove('hide-cursor');
-  clearTimeout(hudT); hudT = setTimeout(() => { $('hud').classList.add('hidden'); document.body.classList.add('hide-cursor'); }, 2500);
+  clearTimeout(hudT);
+  if (role === 'operator') return;   // PC 側（発表者ビュー）は常に表示 hudT = setTimeout(() => { $('hud').classList.add('hidden'); document.body.classList.add('hide-cursor'); }, 2500);
 }
 document.addEventListener('mousemove', pokeHud);
 window.addEventListener('resize', () => requestAnimationFrame(() => { fitAll(); const sc = document.querySelector('.screen'); if (sc && sc._check) sc._check(); }));
@@ -531,7 +560,7 @@ function preloadImages(q) {
 let resumePos = null;
 function start(fs) {
   if (started) return; started = true;
-  Sound.unlock();
+  if (role !== 'audience') Sound.unlock();
   $('startOv').classList.add('hidden-el');
   if (fs && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   if (resumePos) pos = resumePos;
@@ -541,15 +570,240 @@ function start(fs) {
 }
 $('startFs').onclick = () => start(true);
 $('startWin').onclick = () => start(false);
+$('startDual').onclick = () => startDual();
 
+/* ==== 発表者ビュー（HDMI などで画面を「拡張」してつないだときだけ） ====
+   テレビ側（audience）：「？」つきの問題画面を全画面で表示。音は出さず、押されたキーは PC 側へ送る
+   PC 側（operator）   ：「？」をはがした答えつきの画面。ここで操作し、毎回の状態をテレビ側へ送る
+   つないでいないとき（solo）は今までどおり 1 画面 */
+const QP = new URLSearchParams(location.search);
+const isPopup = !!QP.get('pair');    // 発表者ビュー用に開いたほうのウィンドウ
+let role = 'solo', chan = null, partnerWin = null, pairWatch = null, scr = null, tvScreen = null, dualBusy = false;
+function setRole(r) {
+  role = r;
+  document.body.classList.toggle('role-operator', r === 'operator');
+  document.body.classList.toggle('role-audience', r === 'audience');
+  Sound.setMuted(r === 'audience');
+  updateTvOverlay();
+  if (started) { updateHud(); if (pos.mode === 'list') render(); }   // 問題選択の問題文は PC 側だけ
+}
+const post = (m) => { if (chan) chan.postMessage(m); };
+function openPair(token) {
+  chan = new BroadcastChannel('nepq-pair-' + token);
+  chan.onmessage = (e) => onPairMsg(e.data || {});
+  clearInterval(pairWatch);
+  pairWatch = setInterval(() => { const w = isPopup ? window.opener : partnerWin; if (!w || w.closed) partnerGone(); }, 1000);
+}
+function endPair() {
+  clearInterval(pairWatch); pairWatch = null;
+  if (chan) { chan.close(); chan = null; }
+  partnerWin = null;
+}
+window.addEventListener('pagehide', () => post({ t: 'bye' }));
+function onPairMsg(m) {
+  switch (m.t) {
+    case 'hello': if (!isPopup) post({ t: 'init', snap: snapshot(true) }); break;   // 開いたウィンドウに今の状態を渡す
+    case 'init': if (isPopup && !started) adoptInit(m.snap); break;
+    case 'snap': if (role === 'audience') applySnap(m.snap); break;
+    case 'key': if (role === 'operator') handleKey(fakeKey(m.e)); break;
+    case 'home': leaveToHome(); break;
+    case 'bye': partnerGone(); break;
+  }
+}
+/* もう一方のウィンドウが閉じた */
+function partnerGone() {
+  if (role === 'solo' && !chan) return;
+  const was = role;
+  endPair();
+  if (isPopup && was === 'audience') { window.close(); return; }
+  becomeSolo();
+}
+function becomeSolo() {
+  if (audT) { clearInterval(audT); audT = null; drawTimer(); }
+  setRole('solo');
+  toast('発表者ビューを終了しました（このウィンドウで続けられます）');
+}
+/* HDMI を外した：テレビ側のウィンドウは閉じ、元のウィンドウで 1 画面に戻る */
+if (window.screen && 'isExtended' in screen) {
+  screen.addEventListener('change', () => {
+    updateStartButtons();
+    if (screen.isExtended || role === 'solo') return;
+    post({ t: 'bye' }); endPair();
+    if (isPopup) window.close(); else becomeSolo();
+  });
+}
+
+/* ---- 開始：テレビ（拡張した画面）にこのウィンドウを全画面で出し、PC 側に操作用のウィンドウを開く ---- */
+const canDual = () => !isPopup && !!(window.screen && screen.isExtended);
+function updateStartButtons() {
+  const ext = canDual();
+  $('startDual').classList.toggle('hidden-el', !ext);
+  $('startFs').classList.toggle('primary', !ext);
+  $('startFs').textContent = ext ? 'この画面だけで開始' : '全画面で開始';
+  $('startWin').classList.toggle('hidden-el', ext);
+  $('dualInfo').innerHTML = ext
+    ? 'テレビ（HDMI）には「？」つきの問題画面を、この PC には答えが見える画面を表示します。<br>初めてのときに「ウィンドウの管理」の許可を聞かれたら「許可」を押してください。'
+    : 'HDMI でテレビ・プロジェクターにつなぎ、Windows の表示を「拡張」（<kbd>Windows</kbd>＋<kbd>P</kbd>）にすると、<br>テレビには「？」つき・PC には答えつきの「発表者ビュー」で出題できます。';
+}
+async function prefetchScreens() {
+  if (!canDual() || !('getScreenDetails' in window) || scr) return;
+  try { if ((await navigator.permissions.query({ name: 'window-management' })).state === 'granted') scr = await window.getScreenDetails(); }
+  catch (e) { /* 対応していないブラウザ */ }
+}
+function pickScreens(d) {
+  const ss = [...d.screens];
+  const pc = ss.find((s) => s.isInternal) || ss.find((s) => s.isPrimary) || d.currentScreen;
+  const tv = ss.find((s) => s !== pc && !s.isInternal) || ss.find((s) => s !== pc);
+  return { pc, tv };
+}
+const BLOCKED = 'ポップアップがブロックされました。アドレスバー右端のアイコンから、このサイトのポップアップを「常に許可」にして、もう一度押してください。';
+async function startDual() {
+  if (started || dualBusy) return;
+  const info = $('dualInfo');
+  if (!scr && 'getScreenDetails' in window) {
+    dualBusy = true;
+    try { scr = await window.getScreenDetails(); } catch (e) { scr = null; }   // 初回はここで許可を聞かれる
+    dualBusy = false;
+    if (scr && navigator.userActivation && !navigator.userActivation.isActive) {
+      info.textContent = '許可されました。もう一度「テレビに映して開始」を押してください。'; return;
+    }
+  }
+  const token = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const { pc, tv } = scr && scr.screens.length > 1 ? pickScreens(scr) : {};
+  if (tv) {
+    // 同じクリックで「テレビに全画面」＋「PC に操作用ウィンドウ」（Chrome / Edge）
+    tvScreen = tv;
+    const fs = document.documentElement.requestFullscreen({ screen: tv });
+    const w = window.open(`presenter.html?role=operator&pair=${token}`, 'nepq-op-' + token,
+      `popup,left=${pc.availLeft},top=${pc.availTop},width=${pc.availWidth},height=${pc.availHeight}`);
+    if (!w) { fs.then(() => document.exitFullscreen()).catch(() => {}); info.textContent = BLOCKED; return; }
+    partnerWin = w; openPair(token); setRole('audience');
+    fs.catch(() => {}).finally(updateTvOverlay);
+    start(false);
+    return;
+  }
+  // 画面の位置を使えない（許可しなかった・対応していないブラウザ）：テレビ用のウィンドウを開いて、テレビの画面へ移してもらう
+  const w = window.open(`presenter.html?role=audience&pair=${token}`, 'nepq-tv-' + token, 'popup,width=960,height=540');
+  if (!w) { info.textContent = BLOCKED; return; }
+  partnerWin = w; openPair(token); setRole('operator');
+  start(false);
+}
+/* テレビ側：全画面でないときは、全画面に戻すボタンを出す */
+function updateTvOverlay() {
+  const show = role === 'audience' && started && !document.fullscreenElement;
+  $('tvOv').classList.toggle('hidden-el', !show);
+  $('tvMsg').textContent = isPopup
+    ? 'このウィンドウをテレビ（HDMI）の画面へドラッグで移してから、下のボタンを押してください。'
+    : 'テレビに全画面で表示されていません。ボタンを押すと、テレビに全画面で表示します。';
+}
+document.addEventListener('fullscreenchange', updateTvOverlay);
+$('tvFs').onclick = () => {
+  const el = document.documentElement;
+  (tvScreen ? el.requestFullscreen({ screen: tvScreen }) : el.requestFullscreen()).catch(() => {}).finally(updateTvOverlay);
+};
+
+/* ---- 状態の受け渡し（PC 側 → テレビ側） ---- */
+let syncQ = false, qsSent = null;
+function snapshot(withQs) {
+  const v = view && view.q ? view : null;
+  return {
+    qs: withQs ? qs : null,
+    pos: posWithId(), played: [...played], state: serState(),
+    timer: { qid: timer.qid, remain: timer.remain, running: timer.running, end: timer.end, shown: !!timer.shown },
+    fx: { perfect: !!(v && v.perfect.classList.contains('show')), timeup: !!(v && v.timeup.classList.contains('show')), wrong: wrongN },
+  };
+}
+function sync() {
+  if (role !== 'operator' || !chan || syncQ) return;
+  syncQ = true;
+  queueMicrotask(() => { syncQ = false; if (!chan) return; post({ t: 'snap', snap: snapshot(qsSent !== qs) }); qsSent = qs; });
+}
+/* 開いたウィンドウ：元のウィンドウの状態を引き継いで始める */
+function adoptInit(d) {
+  qs = d.qs || []; ready = true; qsSent = qs;
+  restoreState(d);
+  pos = resolvePos(d.pos) || { mode: 'deck', i: 0 };
+  wrongN = d.fx ? d.fx.wrong : 0;
+  started = true;
+  $('startOv').classList.add('hidden-el');
+  history.replaceState({ pos, n: 0 }, '');
+  if (role === 'audience') applySnap(d, true);
+  else render();
+  updateTvOverlay();
+  setTimeout(() => qs.forEach(preloadImages), 1500);
+}
+/* テレビ側：受け取った状態を表示（開いた答えは、はがすアニメーションつきで） */
+let lastKey = '', audT = null;
+function applySnap(d, first) {
+  if (d.qs) qs = d.qs;
+  ready = true;
+  const prev = view && view.q ? { id: view.q.id, shown: new Set(st(view.q).shown), rest: new Set(st(view.q).rest) } : null;
+  restoreState(d);
+  const np = resolvePos(d.pos) || { mode: 'genres' };
+  const key = JSON.stringify(np) + (np.mode === 'genres' || np.mode === 'list' ? '|' + d.played.join(',') : '');
+  if (first || d.qs || key !== lastKey || !view) { lastKey = key; pos = np; render(); }
+  else if (pos.mode === 'board' && prev && view.q && prev.id === view.q.id) diffBoard(prev);
+  // タイマー（表示だけ。時間切れの演出は PC 側から届く）
+  clearInterval(timer.iv); clearInterval(audT); audT = null;
+  Object.assign(timer, d.timer, { running: false });
+  if (d.timer.running) audT = setInterval(() => { timer.remain = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000)); drawTimer(); if (timer.remain <= 0) { clearInterval(audT); audT = null; } }, 100);
+  drawTimer();
+  const v = view;
+  if (v && v.q) {
+    v.perfect.classList.toggle('show', d.fx.perfect);
+    v.timeup.classList.toggle('show', d.fx.timeup);
+    if (d.fx.wrong !== wrongN && !first) showWrongMark();
+  }
+  wrongN = d.fx.wrong;
+}
+function diffBoard(prev) {
+  const v = view, s = st(v.q); let k = 0;
+  v.q.answers.forEach((a, i) => {
+    const cell = v.b.cells[i], cv = v.cvs[i];
+    const was = prev.shown.has(i) || prev.rest.has(i), now = s.shown.has(i) || s.rest.has(i);
+    if (now && (!was || (prev.rest.has(i) && s.shown.has(i)))) {
+      if (s.rest.has(i)) {
+        setTimeout(() => { if (view !== v || !st(v.q).rest.has(i)) return; cell.classList.add('rest'); setOpen(cell, cv, true); }, 200 * k++);
+      } else {
+        cell.classList.remove('rest'); setOpen(cell, cv, true);
+        cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
+      }
+    } else if (was && !now) setClosed(cell, cv);
+  });
+  if (!s.shown.size && !s.rest.size) v.perfect.classList.remove('show');
+}
+let toastT;
+function toast(msg) {
+  let t = document.querySelector('.toast');
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+/* ---- キー操作 ---- */
 const DIGIT = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Digit7: 6, Digit8: 7, Digit9: 8, Digit0: 9,
   Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4, Numpad6: 5, Numpad7: 6, Numpad8: 7, Numpad9: 8, Numpad0: 9 };
+const fakeKey = (e) => ({ ...e, ctrlKey: false, altKey: false, metaKey: false, target: document.body, preventDefault() {} });
 document.addEventListener('keydown', (e) => {
+  if (/^F([1-9]|10)$/.test(e.key)) e.preventDefault();      // F1ヘルプ / F5再読込 などを無効化
+  if (role === 'audience') {                                 // テレビ側で押したキーは PC 側で処理
+    if (e.ctrlKey || e.altKey || e.metaKey || e.key === 'Escape' || e.key === 'F11') return;
+    e.preventDefault();
+    if (started && chan) post({ t: 'key', e: { key: e.key, code: e.code, shiftKey: e.shiftKey } });
+    return;
+  }
+  handleKey(e);
+});
+function handleKey(e) {
   const fm = /^F([1-9]|10)$/.exec(e.key);
-  if (fm) e.preventDefault();                    // F1ヘルプ / F5再読込 などを無効化
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (started) Sound.unlock();   // 音を出せるように（開いたウィンドウでは最初の操作で有効になる）
   if (e.key === 'h' || e.key === 'H') { e.preventDefault(); goHome(); return; }   // いつでもホーム画面へ
-  if (!started) { if (e.key === 'Enter' || e.key === ' ' || fm) { e.preventDefault(); start(false); } return; }
+  if (!started) {
+    if (isPopup) return;   // 元のウィンドウとつながるまで待つ
+    if (e.key === 'Enter' || e.key === ' ' || fm) { e.preventDefault(); if (canDual()) startDual(); else start(false); }
+    return;
+  }
   const help = $('helpOv');
   if (e.key === '?' || e.key === '/') { toggleHelp(); return; }
   if (e.key === 'Escape') { help.classList.add('hidden-el'); return; }
@@ -576,15 +830,31 @@ document.addEventListener('keydown', (e) => {
     case 'a': case 'A': revealRest(); break;
     case 'c': case 'C': clearAll(); break;
     case 'b': case 'B': if (pos.mode === 'board') toggleBgm(); break;
+    case 'f': case 'F':   // このウィンドウの全画面表示を切り替え
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      break;
   }
-});
+}
 /* クリックで進むのは冒頭スライドと問題の1枚目のみ（ボード上の誤クリックで進まないように） */
 document.addEventListener('click', (e) => {
-  if (!started || e.target.closest('.overlay,.hud,button')) return;
+  if (!started || role === 'audience' || e.target.closest('.overlay,.hud,button')) return;
+  if (role !== 'audience') Sound.unlock();
   if (pos.mode === 'deck' || pos.mode === 'intro') next();
 });
 
 (async () => {
+  if (isPopup) {
+    // 発表者ビュー用に開いたウィンドウ：元のウィンドウから問題と進行状況を受け取って始める
+    $('startInfo').textContent = '元のウィンドウとつないでいます…';
+    $('startOv').querySelectorAll('.btn').forEach((b) => b.classList.add('hidden-el'));
+    setRole(QP.get('role') === 'audience' ? 'audience' : 'operator');
+    if (role === 'operator') { Sound.loadAll(); Sound.preload(); }
+    openPair(QP.get('pair'));
+    post({ t: 'hello' });
+    return;
+  }
+  updateStartButtons(); prefetchScreens();
   Sound.loadAll(); Sound.preload();
   qs = await Store.getQuestions();
   ready = true;
