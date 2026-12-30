@@ -49,10 +49,10 @@
       <span><kbd>←</kbd> <kbd>Backspace</kbd> <kbd>PageUp</kbd></span><span>前の画面に戻る（ブラウザの「戻る」・マウスの戻るボタン・画面右下の「◀ 戻る」でも可）</span>
       <span>クリック ／ <kbd>1</kbd>〜<kbd>0</kbd></span><span>ジャンル選択・問題選択画面でボタンを選ぶ（<kbd>↑</kbd><kbd>↓</kbd>・マウスホイールでスクロール）。出題済みの問題も、選ぶとはじめから（すべて「？」の状態で）出題</span>
       <span><kbd>G</kbd> ／ <kbd>End</kbd></span><span>ジャンル選択画面へ移動</span>
-      <span><kbd>1</kbd>〜<kbd>9</kbd> ／ <kbd>0</kbd></span><span>答え①〜⑨ ／ ⑩ の「？」がはがれて、正解音とともにオープン</span>
+      <span><kbd>1</kbd>〜<kbd>9</kbd> ／ <kbd>0</kbd></span><span>答え①〜⑨ ／ ⑩ の「？」がはがれて、正解音とともにオープン（ゲームオーバーのあとは赤字で答え合わせ）</span>
       <span><kbd>Shift</kbd>＋<kbd>1</kbd>〜<kbd>0</kbd></span><span>その答えを隠す（押し間違いの取り消し）</span>
       <span><kbd>X</kbd></span><span>不正解音（ブブー）</span>
-      <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>右上の砂時計タイマーを開始・一時停止 ／ リセット（残り10秒から数字、残り5秒でカウントダウンの音、0秒で爆発）</span>
+      <span><kbd>T</kbd> ／ <kbd>R</kbd></span><span>右上のタイマー（問題の2枚目が映ると、作問で設定した制限時間から自動でスタート）を一時停止・再開 ／ 満タンからやり直し。残り10秒から数字、残り5秒でカウントダウンの音、0秒で爆発 → 0.5秒後に GAME OVER（制限時間内に10個そろわなければゲームオーバー）</span>
       <span><kbd>A</kbd></span><span>残りの答えをすべて赤字で表示</span>
       <span><kbd>C</kbd></span><span>この問題の答えをすべて隠す（やり直し）</span>
       <span><kbd>B</kbd></span><span>BGM を止める ／ 流す</span>
@@ -144,6 +144,7 @@ function resetProgress() {
 function render() {
   const stage = $('stage');
   if (pos.mode !== 'board') { stopTimer(); leaveBoard(); }
+  if (pos.mode !== 'intro') Sound.stopSound('intro', 0.25);
   stage.innerHTML = ''; view = null;
   if ((pos.mode === 'intro' || pos.mode === 'board') && !qs[pos.qi]) pos = { mode: 'genres' };
   if (pos.mode === 'list' && !genres().some((g) => g.name === pos.genre)) pos = { mode: 'genres' };
@@ -155,7 +156,7 @@ function render() {
     case 'board': {
       const q = qs[pos.qi];
       if (bgmQ && bgmQ !== q.id) leaveBoard();
-      played.add(q.id); buildQuestion(q, stage); enterBoard(q); break;
+      played.add(q.id); buildQuestion(q, stage); enterBoard(q); autoStartTimer(q); break;
     }
   }
   updateHud(); saveProgress();
@@ -232,65 +233,43 @@ function pickQuestion(qi) {
   state[q.id] = { shown: new Set(), rest: new Set(), timeUp: false };
   if (timer.qid === q.id) { stopTimer(); timer.qid = null; }
   goto({ mode: 'intro', qi });
+  Sound.play('intro');   // 1枚目（空のボード）が映るときの音（元のゲームで ready → Space のあと画面が動く音）
 }
 
-/* ---- 問題の画面：ボードを少し小さくして、右上（ボードにかぶらない所）に砂時計のタイマー ---- */
+/* ---- 問題の画面：ボードを少し小さくして、右上（ボードにかぶらない所）に縦長の棒グラフのタイマー ---- */
 function makeQStage(stage) {
   const w = document.createElement('div'); w.className = 'qstage'; stage.appendChild(w); return w;
 }
-let hgN = 0;
-function makeHourglass() {
-  const n = ++hgN, el = document.createElement('div');
-  el.className = 'hg';
-  el.innerHTML = `<div class="hg-label"></div>
-  <svg viewBox="0 0 100 220" aria-hidden="true">
-    <defs>
-      <linearGradient id="hgF${n}" x1="0" x2="1"><stop offset="0" stop-color="#4fc0f2"/><stop offset=".5" stop-color="#c4f0ff"/><stop offset="1" stop-color="#2ea6e2"/></linearGradient>
-      <linearGradient id="hgC${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset=".55" stop-color="#3cb3ec"/><stop offset="1" stop-color="#1b8fd0"/></linearGradient>
-      <linearGradient id="hgS${n}" x1="0" x2="1"><stop offset="0" stop-color="#1590d8"/><stop offset=".5" stop-color="#55cdfb"/><stop offset="1" stop-color="#1590d8"/></linearGradient>
-      <clipPath id="hgT${n}"><path d="M16 14 H84 C84 58 58 88 52.5 110 H47.5 C42 88 16 58 16 14 Z"/></clipPath>
-      <clipPath id="hgB${n}"><path d="M47.5 110 H52.5 C58 132 84 162 84 206 H16 C16 162 42 132 47.5 110 Z"/></clipPath>
-    </defs>
-    <rect x="8" y="10" width="5" height="200" rx="2.5" fill="url(#hgF${n})"/>
-    <rect x="87" y="10" width="5" height="200" rx="2.5" fill="url(#hgF${n})"/>
-    <path d="M16 14 H84 C84 58 58 88 52.5 110 C58 132 84 162 84 206 H16 C16 162 42 132 47.5 110 C42 88 16 58 16 14 Z" fill="#e4f7ff" fill-opacity=".72" stroke="#45baee" stroke-width="2.6"/>
-    <g clip-path="url(#hgT${n})"><rect class="hg-top" x="0" y="24" width="100" height="86" fill="url(#hgS${n})"/></g>
-    <g clip-path="url(#hgB${n})"><path class="hg-bot" fill="url(#hgS${n})" d="M0 206 V206 H100 Z"/></g>
-    <line class="hg-stream" x1="50" y1="108" x2="50" y2="206" stroke="#2aa9ec" stroke-width="2.6" stroke-dasharray="5 3.5" stroke-linecap="round"/>
-    <path d="M23 20 C25 50 36 77 44 95" stroke="#fff" stroke-width="3.2" fill="none" opacity=".7" stroke-linecap="round"/>
-    <path d="M44 126 C36 144 25 171 23 199" stroke="#fff" stroke-width="3.2" fill="none" opacity=".55" stroke-linecap="round"/>
-    <rect x="2" y="1" width="96" height="12" rx="4" fill="url(#hgC${n})" stroke="#1585c4" stroke-width="1.2"/>
-    <rect x="2" y="207" width="96" height="12" rx="4" fill="url(#hgC${n})" stroke="#1585c4" stroke-width="1.2"/>
-  </svg>
-  <div class="hg-num"></div>`;
-  return { el, label: el.querySelector('.hg-label'), top: el.querySelector('.hg-top'), bot: el.querySelector('.hg-bot'), stream: el.querySelector('.hg-stream'), num: el.querySelector('.hg-num') };
+function makeTimerBar() {
+  const el = document.createElement('div');
+  el.className = 'tb';
+  el.innerHTML = '<div class="tb-label"></div><div class="tb-body"><div class="tb-cap"></div><div class="tb-track"><div class="tb-fill"></div><div class="tb-ticks"></div></div><div class="tb-num"></div></div>';
+  return { el, fill: el.querySelector('.tb-fill'), num: el.querySelector('.tb-num'), label: el.querySelector('.tb-label') };
 }
 const fmtLimit = (s) => (s < 60 ? `${s}秒` : s % 60 ? `${Math.floor(s / 60)}分${s % 60}秒` : `${s / 60}分`);
-/* 砂時計を描く：残り時間の割合だけ上の砂が下へ短くなり、下にたまる。残り10秒からは数字も出す */
-function paintHourglass(hg, ms, limit, flowing) {
+/* 棒グラフを描く：最初は最大（画面の高さの8割）。残り時間に比例して、一定の速さで下へ短くなる（チャージが減っていく）。
+   残り10秒からは 10〜0 の数字も出す */
+function paintBar(tb, ms, limit, running) {
   const f = limit > 0 ? Math.max(0, Math.min(1, ms / (limit * 1000))) : 0;
   const secs = Math.max(0, Math.ceil(ms / 1000));
-  const y = 24 + (1 - f) * 86;
-  hg.top.setAttribute('y', y.toFixed(2)); hg.top.setAttribute('height', (110 - y).toFixed(2));
-  const h = (1 - f) * 66;
-  hg.bot.setAttribute('d', `M0 206 V${(206 - h * 0.72).toFixed(2)} Q50 ${(206 - h * 1.18).toFixed(2)} 100 ${(206 - h * 0.72).toFixed(2)} V206 Z`);
-  hg.stream.setAttribute('y2', (206 - h * 1.1).toFixed(2));
-  const flow = !!flowing && f > 0, count = secs <= 10, warn = count && secs <= 5;
-  hg.el.classList.toggle('flowing', flow);
-  hg.el.classList.toggle('count', count);
-  hg.el.classList.toggle('warn', warn);
-  if (hg.num.textContent !== String(secs)) {
-    hg.num.textContent = secs;
-    if (count) { hg.num.classList.remove('tick'); void hg.num.offsetWidth; hg.num.classList.add('tick'); }
+  tb.fill.style.height = `calc(${f.toFixed(5)} * (100% - var(--tb-pad) * 2))`;
+  const count = secs <= 10, warn = count && secs <= 5;
+  tb.el.classList.toggle('run', !!running && f > 0);
+  tb.el.classList.toggle('count', count);
+  tb.el.classList.toggle('warn', warn);
+  tb.el.classList.toggle('empty', f <= 0);
+  if (tb.num.textContent !== String(secs)) {
+    tb.num.textContent = secs;
+    if (count) { tb.num.classList.remove('tick'); void tb.num.offsetWidth; tb.num.classList.add('tick'); }
   }
   const lb = fmtLimit(limit);
-  if (hg.label.dataset.v !== lb) { hg.label.dataset.v = lb; hg.label.innerHTML = '<small>制限時間</small><b></b>'; hg.label.querySelector('b').textContent = lb; }
+  if (tb.label.dataset.v !== lb) { tb.label.dataset.v = lb; tb.label.innerHTML = '<small>制限時間</small><b></b>'; tb.label.querySelector('b').textContent = lb; }
 }
 function buildIntro(stage, q) {
   const wrap = makeQStage(stage);
   const img = document.createElement('img'); img.className = 'slide-img qintro'; img.src = BLANK; wrap.appendChild(img);
-  const hg = makeHourglass(); wrap.appendChild(hg.el);
-  view = { hg, introQ: q };
+  const tb = makeTimerBar(); wrap.appendChild(tb.el);
+  view = { tb, introQ: q };
   paintTimer();
 }
 
@@ -307,14 +286,16 @@ function buildQuestion(q, stage) {
   const qt = document.createElement('div'); qt.className = 'qtext'; qt.textContent = q.text || ''; b.bar.appendChild(qt);
   const add = (cls, html, tag) => { const e = document.createElement(tag || 'div'); e.className = cls; e.innerHTML = html || ''; b.el.appendChild(e); return e; };
   const perfect = add('perfect', '<span>PERFECT!!</span>');
-  const timeup = add('timeup', '<span>TIME UP</span>');
-  const wrong = add('wrongmark', '<span>×</span>');
+  const gameover = add('gameover' + (s.timeUp ? ' stay' : ''), '<span>GAME OVER</span>');
   const finish = add('finish-btn', 'ジャンル選択へ戻る <kbd>Enter</kbd>', 'button');
   finish.onclick = (e) => { e.stopPropagation(); goto({ mode: 'genres' }); };
-  const wrap = makeQStage(stage), hg = makeHourglass();
-  wrap.appendChild(b.el); wrap.appendChild(hg.el);
-  view = { q, b, cvs, qt, hg, perfect, timeup, wrong, finish };
-  if (timer.qid !== q.id) resetTimer(q); else drawTimer();
+  const wrap = makeQStage(stage), tb = makeTimerBar();
+  wrap.appendChild(b.el); wrap.appendChild(tb.el);
+  view = { q, b, cvs, qt, tb, perfect, gameover, finish };
+  if (timer.qid !== q.id) {
+    resetTimer(q);
+    if (s.timeUp) { timer.ms = 0; timer.remain = 0; drawTimer(); }   // ゲームオーバーの問題：タイマーは 0 のまま
+  } else drawTimer();
   updateFinish(true);
   requestAnimationFrame(fitAll);
 }
@@ -352,7 +333,7 @@ let finishT;
 function updateFinish(now) {
   clearTimeout(finishT);
   if (!view || !view.q) return;
-  const v = view, done = isComplete(v.q);
+  const v = view, done = isComplete(v.q) || st(v.q).timeUp;
   if (!done) { v.finish.classList.remove('show'); return; }
   if (now) v.finish.classList.add('show');
   else finishT = setTimeout(() => { if (view === v && isComplete(v.q)) v.finish.classList.add('show'); }, 1500);
@@ -374,10 +355,9 @@ function leaveBoard() {
   Sound.stopSound('countdown', 0.2);
   clearTimeout(timeupT); clearTimeout(gameoverT);
 }
-function stopBgmForEnd() {
+function stopBgmForEnd() {   // 10個そろった・残りを表示した（ゲームオーバーの演出は止めない）
   Sound.bgmStop(0.15); bgmQ = null; hudBgmLabel();
   Sound.stopSound('countdown', 0.1);
-  clearTimeout(timeupT); clearTimeout(gameoverT);
 }
 function toggleBgm() {
   if (Sound.bgmPlaying()) { Sound.bgmStop(0.3); bgmQ = null; }
@@ -391,6 +371,11 @@ function revealAnswer(i) {
   const a = view.q.answers[i], s = st(view.q);
   if (!used(a) || s.shown.has(i)) return;
   const cell = view.b.cells[i];
+  if (s.timeUp) {   // ゲームオーバーのあと：答え合わせ（赤字で表示。正解にはならない）
+    if (s.rest.has(i)) return;
+    s.rest.add(i); cell.classList.add('rest'); setOpen(cell, view.cvs[i], true);
+    saveProgress(); return;
+  }
   s.rest.delete(i); s.shown.add(i); cell.classList.remove('rest');
   setOpen(cell, view.cvs[i], true);
   cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash');
@@ -431,26 +416,21 @@ function clearAll() {
   if (!view || !view.q) return;
   state[view.q.id] = { shown: new Set(), rest: new Set(), timeUp: false };
   view.b.cells.forEach((c, i) => setClosed(c, view.cvs[i]));
-  view.perfect.classList.remove('show'); view.timeup.classList.remove('show');
-  stopBgmForEnd();
+  view.perfect.classList.remove('show'); view.gameover.classList.remove('show', 'stay');
+  stopBgmForEnd(); clearTimeout(timeupT); clearTimeout(gameoverT);
   resetTimer(view.q);
   updateFinish(true);
   Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false;   // やり直し：BGM も最初から
+  toggleTimer();                                         // タイマーも満タンからカウント
   saveProgress();
 }
-let wrongN = 0;   // ×を出した回数（テレビ側に同じ×を出すため）
+/* 不正解：効果音（ブブー）だけ（画面には何も出さない） */
 function wrong() {
   Sound.play('wrong');
-  if (!view || !view.q) return;
-  wrongN++; showWrongMark(); sync();
-}
-function showWrongMark() {
-  if (!view || !view.q) return;
-  const w = view.wrong; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show');
-  clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove('show'), 750);
 }
 
-/* ---- timer：残り5秒で BGM を止めてカウントダウン、0秒の 1.3 秒後に爆発（元のゲームと同じ流れ） ---- */
+/* ---- timer：問題の2枚目が映ったら、作問で設定した制限時間から自動でカウント開始（T で一時停止・再開）。
+   残り5秒で BGM を止めてカウントダウンの音、0秒で爆発 → 0.5 秒後に GAME OVER ---- */
 function resetTimer(q) {
   stopTimer(); timer.qid = q.id; timer.limit = q.timeLimit || 60; timer.remain = timer.limit; timer.ms = timer.limit * 1000; timer.shown = false; drawTimer();
 }
@@ -467,21 +447,31 @@ function startCountdown() {
 function onTimeUp() {
   const v = view;
   if (!v || !v.q) return;
-  st(v.q).timeUp = true; saveProgress();
+  if (isComplete(v.q)) return;
+  st(v.q).timeUp = true; saveProgress();   // 制限時間内に10個そろわなかった → ゲームオーバー
   clearTimeout(timeupT); clearTimeout(gameoverT);
-  timeupT = setTimeout(() => {
+  if (Sound.bgmPlaying()) { Sound.bgmStop(0.15); bgmQ = null; bgmCut = true; hudBgmLabel(); }
+  Sound.stopSound('countdown', 0.2);
+  Sound.play('explosion');                                                          // 0秒：爆発
+  gameoverT = setTimeout(() => { if (view === v) Sound.play('gameover'); }, 500);   // 0.5 秒後：GAME OVER
+  const g = v.gameover; g.classList.remove('stay'); g.classList.add('show'); sync();   // 大きな GAME OVER
+  timeupT = setTimeout(() => {                                                       // 少したったら小さくして盤面の上に残す
     if (view !== v) return;
-    Sound.play('explosion');
-    gameoverT = setTimeout(() => { if (view === v) Sound.play('gameover'); }, 700);
-    v.timeup.classList.add('show'); sync();
-    setTimeout(() => { v.timeup.classList.remove('show'); sync(); }, 3000);
-  }, 1300);
+    g.classList.remove('show'); g.classList.add('stay'); updateFinish(true); sync();
+  }, 3800);
+}
+/* 問題の2枚目が映ったら、自動でカウント開始（テレビ側は PC 側の状態を映すだけ） */
+function autoStartTimer(q) {
+  if (role === 'audience' || !view || view.q !== q || timer.running) return;
+  if (isComplete(q) || st(q).timeUp) return;
+  if (timer.qid === q.id && !(timer.ms > 0)) return;
+  toggleTimer();
 }
 function toggleTimer() {
   if (!view || !view.q) return;
   if (timer.running) { stopTimer(); Sound.stopSound('countdown', 0.1); return; }
+  if (st(view.q).timeUp) return;   // ゲームオーバーのあとは R（満タンからやり直し）で
   if (timer.qid !== view.q.id || !(timer.ms > 0)) resetTimer(view.q);
-  view.timeup.classList.remove('show');
   timer.shown = true; timer.running = true; timer.end = Date.now() + timer.ms;   // 一時停止した所から（ミリ秒単位で）再開
   if (timer.remain <= 5) startCountdown();     // 残り5秒以内から再開
   let last = timer.remain;
@@ -499,28 +489,30 @@ function toggleTimer() {
 }
 function resetTimerKey() {
   if (!view || !view.q) return;
+  const wasOver = st(view.q).timeUp;
   Sound.stopSound('countdown', 0.1); clearTimeout(timeupT); clearTimeout(gameoverT);
   st(view.q).timeUp = false;
-  resetTimer(view.q); view.timeup.classList.remove('show');
-  if (bgmCut && !isComplete(view.q)) { Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false; hudBgmLabel(); }
+  resetTimer(view.q); view.gameover.classList.remove('show', 'stay'); updateFinish(true);
+  if ((bgmCut || wasOver) && !isComplete(view.q) && !Sound.bgmPlaying()) { Sound.bgmStart(); bgmQ = view.q.id; bgmCut = false; hudBgmLabel(); }
+  if (!isComplete(view.q)) toggleTimer();   // 満タンから、もう一度カウント
   saveProgress();
 }
 function drawTimer() {
   paintTimer();
   sync();
 }
-/* 砂時計の表示（動いている間は毎フレームなめらかに。テレビ側は PC 側から届いた終了時刻で動かす） */
-let hgRAF = 0;
+/* 棒グラフの表示（動いている間は毎フレームなめらかに。テレビ側は PC 側から届いた終了時刻で動かす） */
+let tbRAF = 0;
 function paintTimer() {
-  cancelAnimationFrame(hgRAF);
+  cancelAnimationFrame(tbRAF);
   const v = view, q = v && (v.q || v.introQ);
-  if (!v || !v.hg || !q) return;
+  if (!v || !v.tb || !q) return;
   const mine = timer.qid === q.id;
   const limit = (mine && timer.limit) || q.timeLimit || 60;
   const flowing = !!(mine && (timer.running || timer.live) && timer.end > 0);
   const ms = !mine ? limit * 1000 : flowing ? Math.max(0, timer.end - Date.now()) : (timer.ms != null ? timer.ms : timer.remain * 1000);
-  paintHourglass(v.hg, ms, limit, flowing && ms > 0);
-  if (flowing && ms > 0) hgRAF = requestAnimationFrame(paintTimer);
+  paintBar(v.tb, ms, limit, flowing && ms > 0);
+  if (flowing && ms > 0) tbRAF = requestAnimationFrame(paintTimer);
 }
 
 /* ---- navigation / hud ---- */
@@ -788,7 +780,7 @@ function snapshot(withQs) {
     qs: withQs ? qs : null,
     pos: posWithId(), played: [...played], state: serState(),
     timer: { qid: timer.qid, remain: timer.remain, running: timer.running, end: timer.end, shown: !!timer.shown, ms: timer.ms, limit: timer.limit },
-    fx: { perfect: !!(v && v.perfect.classList.contains('show')), timeup: !!(v && v.timeup.classList.contains('show')), wrong: wrongN },
+    fx: { perfect: !!(v && v.perfect.classList.contains('show')), gameover: v ? (v.gameover.classList.contains('show') ? 'show' : v.gameover.classList.contains('stay') ? 'stay' : '') : '' },
   };
 }
 function sync() {
@@ -801,7 +793,6 @@ function adoptInit(d) {
   qs = d.qs || []; ready = true; qsSent = qs;
   restoreState(d);
   pos = resolvePos(d.pos) || { mode: 'deck', i: 0 };
-  wrongN = d.fx ? d.fx.wrong : 0;
   started = true;
   $('startOv').classList.add('hidden-el');
   history.replaceState({ pos, n: 0 }, '');
@@ -823,15 +814,14 @@ function applySnap(d, first) {
   else if (pos.mode === 'board' && prev && view.q && prev.id === view.q.id) diffBoard(prev);
   // タイマー（表示だけ。時間切れの演出は PC 側から届く）
   clearInterval(timer.iv);
-  Object.assign(timer, d.timer, { running: false, live: !!d.timer.running });   // live：PC 側で動いている（砂時計だけ動かす）
+  Object.assign(timer, d.timer, { running: false, live: !!d.timer.running });   // live：PC 側で動いている（棒グラフだけ動かす）
   drawTimer();
   const v = view;
   if (v && v.q) {
     v.perfect.classList.toggle('show', d.fx.perfect);
-    v.timeup.classList.toggle('show', d.fx.timeup);
-    if (d.fx.wrong !== wrongN && !first) showWrongMark();
+    v.gameover.classList.toggle('show', d.fx.gameover === 'show');
+    v.gameover.classList.toggle('stay', d.fx.gameover === 'stay');
   }
-  wrongN = d.fx.wrong;
 }
 function diffBoard(prev) {
   const v = view, s = st(v.q); let k = 0;

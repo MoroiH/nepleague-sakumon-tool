@@ -6,6 +6,7 @@
   const FILES = {
     correct: 'sounds/correct.mp3',      // 正解（ピンポン）
     wrong: 'sounds/wrong.mp3',          // 不正解（ブブー）
+    intro: 'sounds/intro.mp3',          // 問題の1枚目（ready → Space のあと画面が動く音「ヴーン…ピーピー」。元は「新落下」）
     start: 'sounds/start.mp3',          // 問題スタート（ドン）
     bgm: 'sounds/bgm.mp3',              // 問題中の BGM（1周目）
     bgmLoop: 'sounds/bgm-loop.mp3',     // 問題中の BGM（2周目以降をくり返し）
@@ -15,7 +16,7 @@
     clear: 'sounds/clear.mp3',          // 全問正解（CLEARED）
   };
   const LABELS = {
-    correct: '正解（ピンポン）', wrong: '不正解（ブブー）', start: '問題スタート（ドン）', bgm: '問題中のBGM',
+    correct: '正解（ピンポン）', wrong: '不正解（ブブー）', intro: '問題の1枚目（画面移動）', start: '問題スタート（ドン）', bgm: '問題中のBGM',
     countdown: '残り5秒（カウントダウン）', explosion: 'タイムアップ（爆発）', gameover: 'タイムアップ（GAME OVER）', clear: '全問正解（CLEARED）',
   };
   let ctx = null, master = null;
