@@ -82,7 +82,8 @@
         💡 金色のバーにお題を入力し、①〜⑩のマスをクリックして解答の画像・文字を入れます（画像はマスを選んで <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付けできます）。そのあと「？」ブロックで隠したい場所を自由に指定してください。<br>
         「出題時／正解時」の切り替えで、発表時の見え方を確認できます。<br>
         ジャンルを入れると、発表者ツールのジャンル選択画面にそのジャンルのボタンが表示されます（未入力は「その他」）。<br>
-        発表時は数字キー <kbd>1</kbd>〜<kbd>9</kbd>・<kbd>0</kbd>（⑩）で対応するマスの「？」がはがれて答えが現れます（？ブロックがないマスはマス全体が現れます）。入力内容は自動保存されます。
+        発表時は数字キー <kbd>1</kbd>〜<kbd>9</kbd>・<kbd>0</kbd>（⑩）で対応するマスの「？」がはがれて答えが現れます（？ブロックがないマスはマス全体が現れます）。<br>
+        編集するたびに、自動でクラウド（Cloudflare）に保存されます（右上に保存した時刻が出ます）。保存のボタンや書き出しは不要です。
       </div>
     </div>
   </main>
@@ -302,13 +303,14 @@ function renderGenres() {
   set.forEach((g) => { const o = document.createElement('option'); o.value = g; $('genreList').appendChild(o); });
 }
 function renderAll() { renderList(); renderEditor(); renderGenres(); }
-/* 変更を保存：すぐこの PC に保存し、少し待ってクラウドへ（編集キーがあるとき） */
+/* 変更を保存：編集するたびに、この PC（0.3 秒後）とクラウド（0.5 秒後。続けて編集していても 2 秒ごと）へ自動で保存（編集キーがあるとき） */
 function changed(touch = true) {
   if (readOnly) return;
   if (touch && qs[cur]) qs[cur].updatedAt = Date.now();
   if (Cloud.state().mode === 'local') setStatus('saving');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
+    saveTimer = null;
     await Store.saveQuestions(qs); renderList();
     if (Cloud.state().mode === 'local') setStatus('local');
   }, 300);
@@ -321,7 +323,9 @@ const STATUS = {
   badkey: ['⚠ 編集キーが違うため、クラウドに保存できません', 'warn'], nokey: ['🔒 閲覧のみ', 'info'], pending: ['☁ 保存待ち', 'info'],
 };
 function setStatus(s) {
-  const [t, cls] = STATUS[s] || ['', ''];
+  let [t, cls] = STATUS[s] || ['', ''];
+  const at = Cloud.state().savedAt;
+  if (s === 'saved' && at) t = `☁ クラウドに保存しました（${new Date(at).toLocaleTimeString('ja-JP')}）`;
   const el = $('saved'); el.textContent = t; el.className = 'saved' + (cls ? ' ' + cls : '');
   if (s === 'badkey' && !readOnly) showKeybar('編集キーが変更されたか、正しくありません。もう一度入力してください。');
 }
@@ -332,10 +336,15 @@ Cloud.onMerge(() => {   // 別の画面（別の PC）での変更を取り込�
   if (!qs.length) qs.push(Store.newQuestion());
   renderAll(); toast('別の画面での変更を取り込みました');
 });
+/* タブを閉じる・別のページへ移るとき：まだの保存をすぐ行う（送り終えられないときだけ確認を出す） */
+function saveLocalNow() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; Store.saveQuestions(qs); } }
 window.addEventListener('beforeunload', (e) => {
-  const s = Cloud.state();
-  if (!readOnly && s.key && ['waiting', 'saving'].includes(s.status)) { Cloud.push(); e.preventDefault(); e.returnValue = ''; }
+  if (readOnly) return;
+  saveLocalNow();
+  if (Cloud.flushNow()) return;              // すぐ送った（閉じても届く）
+  e.preventDefault(); e.returnValue = '';     // 画像を送っている途中など：閉じると保存しきれない
 });
+window.addEventListener('pagehide', () => { if (!readOnly) saveLocalNow(); });
 
 /* ---- 編集キー（閲覧モード） ---- */
 function showKeybar(msg) {

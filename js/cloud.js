@@ -1,13 +1,14 @@
 /* クラウド保存（Cloudflare D1）と自動同期
    - だれでも：クラウドの問題を読み込む（発表者ツール・作問の閲覧）
-   - 編集キーを登録した PC：作問の変更を自動でクラウドへ保存（画像は別にアップロードして URL で参照）
+   - 編集キーを登録した PC：作問を編集するたびに自動でクラウドへ保存（編集の 0.5 秒後。続けて編集していても 2 秒ごと。
+     タブを閉じる・別のページへ移るときも、未送信の変更をすぐ送る）。画像は別にアップロードして URL で参照
    - 通信できない間はこの PC（IndexedDB）に保存し、つながったら自動で送信
    - 2つの画面で同時に編集したときは、問題ごとにまとめる（前回の同期内容をもとにした 3-way マージ）
    - API がない環境（ローカルの静的サーバー等）では、従来どおりこの PC だけに保存 */
 (function () {
   const KEY_LS = 'nepq-edit-key';
   const J = (v) => JSON.stringify(v);
-  const S = { mode: 'unknown', key: '', rev: 0, status: 'idle', detail: '', pending: false, synced: false, updatedAt: 0 };
+  const S = { mode: 'unknown', key: '', rev: 0, status: 'idle', detail: '', pending: false, synced: false, updatedAt: 0, savedAt: 0 };
   try { S.key = localStorage.getItem(KEY_LS) || ''; } catch (e) { /* ignore */ }
   const subs = new Set(), mergeSubs = new Set();
   function emit(status, detail) {
@@ -26,7 +27,9 @@
     history.replaceState(history.state, '', location.pathname + location.search + (rest ? '#' + rest : ''));
   })();
 
-  async function api(method, path, body, timeout = 20000) {
+  const KEEPALIVE_MAX = 60000;   // タブを閉じても届く送信（keepalive）の上限（ブラウザの制限は 64KB。UTF-8 のバイト数で数える）
+  const bytes = (s) => new TextEncoder().encode(s).length;
+  async function api(method, path, body, timeout = 20000, opt = {}) {
     const headers = {};
     if (S.key) headers['x-edit-key'] = S.key;
     let payload = body;
@@ -34,7 +37,9 @@
     else if (body !== undefined) { headers['content-type'] = 'application/json'; payload = J(body); }
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeout);
-    try { return await fetch('/api/' + path, { method, headers, body: payload, signal: ctl.signal, cache: 'no-store' }); }
+    const init = { method, headers, body: payload, signal: ctl.signal, cache: 'no-store' };
+    if (opt.keepalive && typeof payload === 'string' && bytes(payload) < KEEPALIVE_MAX) init.keepalive = true;
+    try { return await fetch('/api/' + path, init); }
     finally { clearTimeout(t); }
   }
   async function readJSON(r) {
@@ -148,7 +153,9 @@
   }
 
   /* ---- クラウドへの保存 ---- */
-  let timer = null, busy = false, again = false, source = null, retry = 0;
+  let timer = null, busy = false, again = false, source = null, retry = 0, firstAt = 0;
+  const SAVE_DELAY = 500, SAVE_MAX_WAIT = 2000;
+  const hasDataImages = (list) => list.some((q) => (q.answers || []).some((a) => typeof a.image === 'string' && a.image.startsWith('data:')));
   function tidy(list) {   // 使われなくなった古い項目（お題の画像）を消す
     list.forEach((q) => { if ('image' in q && (q.image == null || String(q.image).startsWith('data:'))) delete q.image; });
   }
@@ -167,27 +174,30 @@
       }
     }
   }
-  function schedulePush(getList, delay = 1200) {
+  /* 編集のたびに呼ぶ：0.5 秒後に保存（続けて編集している間も、最初の変更から 2 秒以内には保存） */
+  function schedulePush(getList, delay = SAVE_DELAY) {
     if (getList) source = getList;
     S.pending = true;
     if (S.mode === 'local') return;
     if (!S.key) { emit('nokey'); return; }
     if (!S.synced) { emit('offline'); return; }
+    if (!firstAt) firstAt = Date.now();
     emit('waiting');
-    clearTimeout(timer); timer = setTimeout(push, delay);
+    const wait = Math.max(0, Math.min(delay, firstAt + SAVE_MAX_WAIT - Date.now()));
+    clearTimeout(timer); timer = setTimeout(push, wait);
   }
   async function push() {
     clearTimeout(timer);
     if (!source || !S.key || !S.synced || S.mode === 'local') return;
     if (busy) { again = true; return; }
-    busy = true; emit('saving');
+    busy = true; firstAt = 0; emit('saving');
     try {
       const list = source();
       for (let tries = 0; ; tries++) {
         tidy(list);
-        await uploadImages(list);
+        if (hasDataImages(list)) await uploadImages(list);   // 画像がなければ、ここで待たずにすぐ送信を始める（タブを閉じるときも間に合う）
         const sent = JSON.parse(J(list));
-        const r = await api('PUT', 'questions', { questions: sent, baseRev: S.rev }, 30000);
+        const r = await api('PUT', 'questions', { questions: sent, baseRev: S.rev }, 30000, { keepalive: true });
         if (r.status === 401) { await r.text(); S.pending = true; emit('badkey'); return; }
         if (r.status === 409 && tries < 5) {          // 他の画面が先に保存していた → まとめてから保存し直す
           const d = await r.json();
@@ -200,7 +210,7 @@
         }
         const d = await readJSON(r);
         if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
-        S.rev = d.rev; S.updatedAt = d.updatedAt; S.mode = 'cloud'; retry = 0;
+        S.rev = d.rev; S.updatedAt = d.updatedAt; S.savedAt = Date.now(); S.mode = 'cloud'; retry = 0;
         await Store.set('syncBase', baseOf(d.rev, sent));
         await Store.set('questions', list);
         S.pending = again || J(list) !== J(sent);
@@ -231,6 +241,20 @@
       })();
     });
   }
+  /* タブを閉じる・別のページへ移る・ほかのアプリに切り替えるとき：未送信の変更を今すぐ送る。
+     送り終えられる（＝閉じても大丈夫）なら true。画像のアップロードが残っているときなどは false */
+  function flushNow() {
+    if (!S.pending || !source) return true;
+    if (!S.key || !S.synced || S.mode === 'local') return true;   // ここでは送れない（この PC には保存済み。次に開いたとき送る）
+    const list = source();
+    const closeSafe = !hasDataImages(list) && bytes(J({ questions: list, baseRev: S.rev })) < KEEPALIVE_MAX;
+    const wasBusy = busy;   // 送信中なら、終わってからもう一度送る必要がある（閉じると間に合わない）
+    if (!wasBusy) push(); else again = true;
+    return closeSafe && !wasBusy;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
+  window.addEventListener('pagehide', () => { flushNow(); });
+
   /* 一覧をまるごと保存（読み込み・移行用）。この PC に保存してからクラウドへ */
   async function saveAll(list) {
     await Store.set('questions', list);
@@ -270,7 +294,7 @@
 
   window.addEventListener('online', () => { if (S.pending && source && S.key && S.synced) push(); });
   window.Cloud = {
-    state: () => S, load, schedulePush, push, flush, saveAll, setKey, clearKey, checkKey, portable, merge,
+    state: () => S, load, schedulePush, push, flush, flushNow, saveAll, setKey, clearKey, checkKey, portable, merge,
     onStatus: (f) => { subs.add(f); f(S); }, onMerge: (f) => mergeSubs.add(f),
     takePendingMigration: async () => (await Store.get('pendingMigration')) || [],
     clearPendingMigration: () => Store.set('pendingMigration', null),
